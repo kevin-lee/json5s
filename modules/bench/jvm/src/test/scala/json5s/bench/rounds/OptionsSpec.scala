@@ -72,7 +72,15 @@ object OptionsSpec extends Properties {
     val pattern   = candidate.benchmarks(Nil)
     val one       = candidate.benchmarks(List("Read"))
     Result.all(
-      List("a.BReadBench.read", "a.BReadJson5Bench.read", "a.BReadStringBench.read", "a.BWriteBench.write")
+      List(
+        "a.BReadBench.read",
+        "a.BReadDoubleBench.read",
+        "a.BReadIntBench.read",
+        "a.BReadJson5Bench.read",
+        "a.BReadLongBench.read",
+        "a.BReadStringBench.read",
+        "a.BWriteBench.write"
+      )
         .map(name => Result.assert(pattern.r.findFirstIn(name).isDefined).log(name)) ++
         List("a.BOtherBench.read", "aXBReadBench.read", "x.a.BReadBench.read", "a.BReadBenchmark.read")
           .map(name => (pattern.r.findFirstIn(name) ==== None).log(name)) ++

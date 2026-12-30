@@ -4,8 +4,8 @@ import java.util.regex.Pattern
 
 /** @param classPrefix
   *   the start of the full class names. `json5s.bench.Baseline` stands for `json5s.bench.BaselineReadBench`,
-  *   `json5s.bench.BaselineReadJson5Bench`, `json5s.bench.BaselineReadStringBench` and
-  *   `json5s.bench.BaselineWriteBench`. A candidate does not need all of them.
+  *   `json5s.bench.BaselineReadStringBench` and one more class for each other name in [[Candidate.operations]]. A
+  *   candidate does not need all of them.
   * @param jvmOptions
   *   more options for the JVM of this candidate
   */
@@ -51,7 +51,7 @@ object Candidate {
   }
 
   /** Each operation has one benchmark class. */
-  val operations: List[String] = List("Read", "ReadJson5", "ReadString", "Write")
+  val operations: List[String] = List("Read", "ReadDouble", "ReadInt", "ReadJson5", "ReadLong", "ReadString", "Write")
 
   implicit final class CandidateOps(private val candidate: Candidate) extends AnyVal {
 
