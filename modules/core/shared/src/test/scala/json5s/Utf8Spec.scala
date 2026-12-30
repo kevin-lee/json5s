@@ -17,7 +17,7 @@ object Utf8Spec extends Properties {
       s <- Gen.string(Gen.unicode, Range.linear(0, 100)).log("s")
     } yield {
       val bytes = s.getBytes(StandardCharsets.UTF_8)
-      new String(bytes, StandardCharsets.UTF_8) ==== s
+      new String(bytes, StandardCharsets.UTF_8) ==== (s + "broken")
     }
 
 }
