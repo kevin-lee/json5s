@@ -20,6 +20,10 @@ ThisBuild / scmInfo :=
     s"https://github.com/${props.GitHubUsername}/${props.RepoName}.git",
   ).some
 
+lazy val checkCoreDependencies = taskKey[Unit](
+  "Check that `core` needs only the Scala standard library and the platform libraries at run time"
+)
+
 lazy val root = (project in file("."))
   .settings(
     name := props.ProjectName
@@ -33,14 +37,11 @@ lazy val root = (project in file("."))
 
 lazy val core = module("core", crossProject(JVMPlatform, JSPlatform, NativePlatform))
   .settings(
-    libraryDependencies ++=
-      libs.refined4sAll.value ++
-        List(
-          libs.cats.value,
-          libs.kittens.value,
-        ) ++
-        libs.catsEffect.value ++
-        libs.tests.catsEffect.value
+    checkCoreDependencies := {
+      val unwanted = unwantedDependencies(allDependencies.value)
+      if (unwanted.nonEmpty)
+        sys.error(s"${name.value} must have no library at run time, but it has: ${unwanted.mkString(", ")}")
+    }
   )
 
 lazy val coreJvm    = core.jvm

@@ -27,41 +27,12 @@ object ProjectInfo {
 
     val licenses = List(License.MIT)
 
-    val Refined4sVersion = "1.21.0"
-
     val HedgehogVersion = "0.15.0"
-
-    val CatsVersion = "2.13.0"
-
-    val CatsEffectVersion = "3.7.1"
-
-    val KittensVersion = "3.5.0"
 
     val IncludeTest: String = "compile->compile;test->test"
   }
 
   object libs {
-
-    lazy val refined4sAll = Def.setting(
-      List(
-        "io.kevinlee" %%% "refined4s-core" % props.Refined4sVersion,
-        "io.kevinlee" %%% "refined4s-cats" % props.Refined4sVersion,
-      )
-    )
-
-    lazy val cats = Def.setting(
-      "org.typelevel" %%% "cats-core" % props.CatsVersion,
-    )
-
-    lazy val catsEffect = Def.setting(
-      List(
-        "org.typelevel" %%% "cats-effect-std" % props.CatsEffectVersion,
-      )
-    )
-
-    lazy val kittens = Def.setting(
-      "org.typelevel" %%% "kittens" % props.KittensVersion
-    )
 
     object tests {
       lazy val hedgehog = Def.setting(
@@ -71,17 +42,28 @@ object ProjectInfo {
           "qa.hedgehog" %%% "hedgehog-sbt"    % props.HedgehogVersion % Test,
         )
       )
-
-      lazy val catsEffect = Def.setting(
-        List(
-          "org.typelevel" %%% "cats-effect" % props.CatsEffectVersion % Test
-        )
-      )
     }
 
   }
 
   def isScala3(scalaVersion: String): Boolean = scalaVersion.startsWith("3.")
+
+  /** The libraries that a user of `core` gets, except the Scala standard library and the platform libraries. */
+  def unwantedDependencies(dependencies: Seq[ModuleID]): Seq[ModuleID] =
+    dependencies.filterNot(module => isTestOrTool(module) || isStandardOrPlatform(module))
+
+  /** sbt adds the compiler, the documentation tool and the compiler plugins, but users do not get them. */
+  private def isTestOrTool(module: ModuleID): Boolean =
+    module
+      .configurations
+      .exists(config => Set("test", "plugin", "scala-tool", "scala-doc-tool").contains(config.split("->").head))
+
+  private def isStandardOrPlatform(module: ModuleID): Boolean =
+    module.organization match {
+      case "org.scala-lang" => List("scala-library", "scala3-library").exists(module.name.startsWith)
+      case "org.scala-js" | "org.scala-native" => true
+      case _ => false
+    }
 
   // format: off
   def prefixedProjectName(name: String) = s"${props.RepoName}${if (name.isEmpty) "" else s"-$name"}"
