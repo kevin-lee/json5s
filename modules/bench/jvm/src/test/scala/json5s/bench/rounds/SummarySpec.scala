@@ -39,9 +39,9 @@ object SummarySpec extends Properties {
     Report
       .table(Summary.of(measurements), List("a", "b").map(Candidate(_, "", Nil)))
       .drop(2) ==== List(
-      "| Read | compact | a | 100 | 200 | 100% | 10 |",
-      "| Read | compact | b | 50 | 50 | 0% | 20 |",
-      "| Write | compact | b | 7 | 7 | 0% | 10 |",
+      "| Read | compact | a | 100.0 | 200.0 | 100% | 10 |",
+      "| Read | compact | b | 50.0 | 50.0 | 0% | 20 |",
+      "| Write | compact | b | 7.4 | 7.4 | 0% | 10 |",
     )
 
   private val genTimes: Gen[List[Double]] =

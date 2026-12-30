@@ -1,6 +1,6 @@
 # Benchmarks
 
-This module measures how fast json5s reads and writes 512 order documents. It runs only on the Java Virtual Machine (JVM), and it is not published.
+This module measures how fast json5s reads strings, and how fast the frozen prototype reads and writes 512 order documents. The library cannot read whole documents yet. The module runs only on the Java Virtual Machine (JVM), and it is not published.
 
 ## Run them
 
@@ -8,7 +8,7 @@ This module measures how fast json5s reads and writes 512 order documents. It ru
 modules/bench/run.sh
 ```
 
-The script builds the benchmarks and stops sbt. Then it measures every candidate in five rounds. In each round, each document form of each candidate gets a new JVM, and the round starts with the next candidate. At the end it prints a table with the best and the median value in nanoseconds for one document, and the bytes that one call allocates.
+The script builds the benchmarks and stops sbt. Then it measures every candidate in five rounds. In each round, each document form of each candidate gets a new JVM, and the round starts with the next candidate. At the end it prints a table with the best and the median value in nanoseconds, and the bytes that it allocates. For `ReadString`, the values are for one string. For the other operations, they are for one document.
 
 - The best value is the best iteration of all rounds.
 - The median is the median of the best iterations of the rounds. When it is far above the best value, something disturbed the run.
@@ -20,6 +20,7 @@ The numbers are only valid when nothing else uses the machine. Close other progr
 | `--rounds <number>` | The number of rounds. The default is 5. |
 | `--java-home <folder>` | The Java version to measure. You can repeat it. The default is the version that runs the script. |
 | `--candidate <name>` | Measure only this candidate. You can repeat it. The default is all candidates. |
+| `--operation <name>` | Measure only this operation: `Read`, `ReadJson5`, `ReadString` or `Write`. You can repeat it. The default is all operations. |
 
 The environment variable `SCALA_VERSION` selects the Scala version, `2.13` or `3`. The default is `3`.
 
@@ -28,7 +29,13 @@ modules/bench/run.sh --rounds 2 --candidate baseline --candidate baseline-flag \
   --java-home "$HOME/.sdkman/candidates/java/21.0.13.1+2-tem"
 ```
 
-Two candidates are always there. `baseline` is the frozen prototype. `baseline-flag` is the same code with the JVM flag `--add-opens=java.base/java.lang=ALL-UNNAMED`.
+This command compares the string reader with the prototype:
+
+```sh
+modules/bench/run.sh --operation ReadString --candidate json5s --candidate baseline
+```
+
+Three candidates are always there. `json5s` is the library. `baseline` is the frozen prototype. `baseline-flag` is the same code with the JVM flag `--add-opens=java.base/java.lang=ALL-UNNAMED`.
 
 To look at one benchmark with all options of the Java Microbenchmark Harness (JMH), use sbt. This command measures one JSON5 feature:
 
@@ -36,7 +43,7 @@ To look at one benchmark with all options of the Java Microbenchmark Harness (JM
 sbt "benchJVM/Jmh/run -p kind=json5-comments BaselineReadJson5Bench"
 ```
 
-`DocumentForm` has the names of all document forms.
+`DocumentForm` has the names of all document forms, and `StringForm` has the names of all kinds of strings.
 
 ## Do not change these parts
 
@@ -44,6 +51,7 @@ New numbers compare with old numbers only when these parts stay the same:
 
 - `json5s.bench.baseline`, the frozen prototype. The lint rules skip this package. Do not fix or speed up this code.
 - The documents. `DocumentFormSpec` compares their bytes with the documents of the design.
+- The strings of `StringForm`. `ReadStringBenchSpec` compares a hash of them.
 - The settings of `OrderBench`: the number and the length of the iterations, and the JVM options.
 
 ## Add your own candidates
@@ -71,12 +79,13 @@ class ExampleReadBench extends OrderReadBench {
 }
 ```
 
-The name of a class is the class prefix and one of three endings. A candidate can leave out the benchmarks that its library does not support.
+The name of a class is the class prefix and one of four endings. A candidate can leave out the benchmarks that its library does not support.
 
 | Ending | Class to extend | Method to write |
 |---|---|---|
 | `ReadBench` | `OrderReadBench` | `readOrder` |
 | `ReadJson5Bench` | `OrderReadJson5Bench` | `readOrder` |
+| `ReadStringBench` | `ReadStringBench` | `load` and `readString` |
 | `WriteBench` | `OrderWriteBench` | `writeOrder` |
 
 This line in `candidates.txt` adds the class above:

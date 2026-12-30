@@ -13,20 +13,29 @@ object OptionsSpec extends Properties {
     example("a line without a class prefix is an error", testWrongCandidate),
     example("the candidates are selected by name, in the order of the list", testSelect),
     example("unknown names and names that exist twice are errors", testWrongSelect),
+    example("json5s and the two baselines take part in each run", testStandard),
+    example("each operation of a candidate is a benchmark class", testBenchmarks),
   )
 
   def testNoArguments: Result =
-    Arguments.parse(Nil) ==== Right(Arguments(5, Nil, Nil, None))
+    Arguments.parse(Nil) ==== Right(Arguments(5, Nil, Nil, Nil, None))
 
   def testAllArguments: Result =
     Arguments.parse(
       List("--rounds", "2", "--java-home", "/a", "--candidate", "x", "--java-home", "/b", "--candidate", "y") ++
-        List("--local-candidates", "file")
-    ) ==== Right(Arguments(2, List("/a", "/b"), List("x", "y"), Some("file")))
+        List("--operation", "Read", "--operation", "ReadString", "--local-candidates", "file")
+    ) ==== Right(Arguments(2, List("/a", "/b"), List("x", "y"), List("Read", "ReadString"), Some("file")))
 
   def testWrongArguments: Result =
     Result.all(
-      List(List("--rounds", "0"), List("--rounds", "x"), List("--rounds"), List("--other", "1"), List("x"))
+      List(
+        List("--rounds", "0"),
+        List("--rounds", "x"),
+        List("--rounds"),
+        List("--other", "1"),
+        List("x"),
+        List("--operation", "x")
+      )
         .map(args => Result.assert(Arguments.parse(args).isLeft).log(args.toString))
     )
 
@@ -54,5 +63,24 @@ object OptionsSpec extends Properties {
         Candidate.select(candidates ++ candidates.take(1), Nil) ==== Left("two candidates have the name `a`"),
       )
     )
+
+  def testStandard: Result =
+    Candidate.standard.map(_.name) ==== List("json5s", "baseline", "baseline-flag")
+
+  def testBenchmarks: Result = {
+    val candidate = Candidate("x", "a.B", Nil)
+    val pattern   = candidate.benchmarks(Nil)
+    val one       = candidate.benchmarks(List("Read"))
+    Result.all(
+      List("a.BReadBench.read", "a.BReadJson5Bench.read", "a.BReadStringBench.read", "a.BWriteBench.write")
+        .map(name => Result.assert(pattern.r.findFirstIn(name).isDefined).log(name)) ++
+        List("a.BOtherBench.read", "aXBReadBench.read", "x.a.BReadBench.read", "a.BReadBenchmark.read")
+          .map(name => (pattern.r.findFirstIn(name) ==== None).log(name)) ++
+        List(
+          one.r.findFirstIn("a.BReadBench.read").isDefined ==== true,
+          one.r.findFirstIn("a.BWriteBench.write") ==== None
+        )
+    )
+  }
 
 }
