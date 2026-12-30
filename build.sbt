@@ -1,0 +1,50 @@
+import sbtcrossproject.CrossProject
+import ProjectInfo.*
+
+ThisBuild / scalaVersion := props.ScalaVersion
+ThisBuild / crossScalaVersions := props.CrossScalaVersions
+ThisBuild / version := props.ProjectVersion
+ThisBuild / organization := props.Org
+ThisBuild / organizationName := props.OrgName
+ThisBuild / developers := List(
+  Developer(
+    props.GitHubUsername,
+    "Kevin Lee",
+    "kevin.code@kevinlee.io",
+    url(s"https://github.com/${props.GitHubUsername}"),
+  )
+)
+ThisBuild / homepage := url(s"https://github.com/${props.GitHubUsername}/${props.RepoName}").some
+ThisBuild / scmInfo :=
+  ScmInfo(
+    url(s"https://github.com/${props.GitHubUsername}/${props.RepoName}"),
+    s"https://github.com/${props.GitHubUsername}/${props.RepoName}.git",
+  ).some
+
+lazy val checkCoreDependencies = taskKey[Unit](
+  "Check that `core` needs only the Scala standard library and the platform libraries at run time"
+)
+
+lazy val root = (project in file("."))
+  .settings(
+    name := props.ProjectName
+  )
+  .settings(noPublish)
+  .aggregate(
+    coreJvm,
+    coreJs,
+    coreNative,
+  )
+
+lazy val core = module("core", crossProject(JVMPlatform, JSPlatform, NativePlatform))
+  .settings(
+    checkCoreDependencies := {
+      val unwanted = unwantedDependencies(allDependencies.value)
+      if (unwanted.nonEmpty)
+        sys.error(s"${name.value} must have no library at run time, but it has: ${unwanted.mkString(", ")}")
+    }
+  )
+
+lazy val coreJvm    = core.jvm
+lazy val coreJs     = core.js.settings(jsSettingsForFuture)
+lazy val coreNative = core.native.settings(nativeSettings)
