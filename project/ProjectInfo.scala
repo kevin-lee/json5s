@@ -12,9 +12,14 @@ import devoops.DevOopsGitHubPlugin.autoImport.findRepoOrgAndName
 object ProjectInfo {
 
   object props {
-    val ScalaVersion = "3.3.8"
-    val Org          = "io.kevinlee"
-    val OrgName      = ""
+    val Scala2Version = "2.13.18"
+    val Scala3Version = "3.3.8"
+
+    val ScalaVersion       = Scala3Version
+    val CrossScalaVersions = List(Scala2Version, Scala3Version)
+
+    val Org     = "io.kevinlee"
+    val OrgName = ""
 
     private val gitHubRepo = findRepoOrgAndName
 

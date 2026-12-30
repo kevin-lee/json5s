@@ -2,6 +2,7 @@ import sbtcrossproject.CrossProject
 import ProjectInfo.*
 
 ThisBuild / scalaVersion := props.ScalaVersion
+ThisBuild / crossScalaVersions := props.CrossScalaVersions
 ThisBuild / version := props.ProjectVersion
 ThisBuild / organization := props.Org
 ThisBuild / organizationName := props.OrgName
