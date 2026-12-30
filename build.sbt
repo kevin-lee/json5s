@@ -37,6 +37,7 @@ lazy val root = (project in file("."))
     conformanceJvm,
     conformanceJs,
     conformanceNative,
+    benchJvm,
   )
 
 lazy val core = module("core", crossProject(JVMPlatform, JSPlatform, NativePlatform))
@@ -66,3 +67,10 @@ lazy val conformance = module("conformance", crossProject(JVMPlatform, JSPlatfor
 lazy val conformanceJvm    = conformance.jvm
 lazy val conformanceJs     = conformance.js.settings(jsSettingsForFuture)
 lazy val conformanceNative = conformance.native.settings(nativeSettings)
+
+lazy val bench = module("bench", crossProject(JVMPlatform))
+  .settings(noPublish)
+  .jvmConfigure(_.enablePlugins(JmhPlugin))
+  .settings(benchSettings(Def.setting((ThisBuild / baseDirectory).value / "modules" / "bench" / "local")))
+
+lazy val benchJvm = bench.jvm
