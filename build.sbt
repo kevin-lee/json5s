@@ -34,6 +34,9 @@ lazy val root = (project in file("."))
     coreJvm,
     coreJs,
     coreNative,
+    conformanceJvm,
+    conformanceJs,
+    conformanceNative,
   )
 
 lazy val core = module("core", crossProject(JVMPlatform, JSPlatform, NativePlatform))
@@ -48,3 +51,18 @@ lazy val core = module("core", crossProject(JVMPlatform, JSPlatform, NativePlatf
 lazy val coreJvm    = core.jvm
 lazy val coreJs     = core.js.settings(jsSettingsForFuture)
 lazy val coreNative = core.native.settings(nativeSettings)
+
+lazy val conformance = module("conformance", crossProject(JVMPlatform, JSPlatform, NativePlatform))
+  .settings(noPublish)
+  .settings(
+    Compile / sourceGenerators += Def.task {
+      CorporaGenerator.generate(
+        (ThisBuild / baseDirectory).value / "modules" / "conformance" / "corpora",
+        (Compile / sourceManaged).value,
+      )
+    }.taskValue
+  )
+
+lazy val conformanceJvm    = conformance.jvm
+lazy val conformanceJs     = conformance.js.settings(jsSettingsForFuture)
+lazy val conformanceNative = conformance.native.settings(nativeSettings)
