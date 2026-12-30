@@ -1,0 +1,112 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the older run of that pull request. Runs on main are never stopped.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # The runner of a private repository has 8 GB of memory. The Scala Native linker and Node.js need a part of it.
+  SBT_OPTS: "-Xss4m -Xmx3G"
+
+jobs:
+
+  # Each step runs also when an earlier check failed, so that one run shows all problems.
+  lint:
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: sbt
+
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+        with:
+          disk-cache: false
+
+      - name: Check the format of the Scala sources
+        run: sbt +scalafmtCheckAll
+
+      - name: Check the format of the build files
+        if: ${{ !cancelled() }}
+        run: sbt scalafmtSbtCheck
+
+      - name: Check the Scalafix rules
+        if: ${{ !cancelled() }}
+        run: sbt "+scalafixAll --check"
+
+      - name: Check that core has no library at run time
+        if: ${{ !cancelled() }}
+        run: sbt +checkCoreDependencies
+
+  # One job for each platform, because all platforms together can use up the memory of the runner.
+  # WartRemover runs in the compiler, so these jobs check its rules.
+  test:
+    name: test (Scala ${{ matrix.scala }}, ${{ matrix.platform }})
+
+    strategy:
+      fail-fast: false
+      matrix:
+        scala: ["2.13", "3"]
+        platform: [JVM, JS, Native]
+        include:
+          # Each test suite of Scala Native is a process with its own heap, so the suites run one after the other.
+          - platform: Native
+            settings: '"set every Test / parallelExecution := false"'
+
+    runs-on: ubuntu-latest
+
+    # Without this limit, a test that hangs runs for 6 hours.
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: sbt
+
+      - uses: sbt/setup-sbt@9491e4c02f17d1c7117b88ca1d882a6eb61c1895 # v1.6.1
+        with:
+          disk-cache: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.platform == 'JS'
+        with:
+          node-version: 24
+
+      - name: Test on Java 17
+        run: sbt "++${{ matrix.scala }}.x" ${{ matrix.settings }} "core${{ matrix.platform }}/test"
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: ${{ !cancelled() && matrix.platform == 'JVM' }}
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # `clean` makes Java 25 compile the sources too.
+      - name: Test on Java 25
+        if: ${{ !cancelled() && matrix.platform == 'JVM' }}
+        run: sbt "++${{ matrix.scala }}.x" clean "core${{ matrix.platform }}/test"
