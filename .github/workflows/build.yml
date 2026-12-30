@@ -59,6 +59,7 @@ jobs:
 
   # One job for each platform, because all platforms together can use up the memory of the runner.
   # WartRemover runs in the compiler, so these jobs check its rules.
+  # sbt stops at the first command that fails, so a failure in `core` hides the result of `conformance`.
   test:
     name: test (Scala ${{ matrix.scala }}, ${{ matrix.platform }})
 
@@ -98,7 +99,7 @@ jobs:
           node-version: 24
 
       - name: Test on Java 17
-        run: sbt "++${{ matrix.scala }}.x" ${{ matrix.settings }} "core${{ matrix.platform }}/test"
+        run: sbt "++${{ matrix.scala }}.x" ${{ matrix.settings }} "core${{ matrix.platform }}/test" "conformance${{ matrix.platform }}/test"
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ !cancelled() && matrix.platform == 'JVM' }}
@@ -109,4 +110,4 @@ jobs:
       # `clean` makes Java 25 compile the sources too.
       - name: Test on Java 25
         if: ${{ !cancelled() && matrix.platform == 'JVM' }}
-        run: sbt "++${{ matrix.scala }}.x" clean "core${{ matrix.platform }}/test"
+        run: sbt "++${{ matrix.scala }}.x" clean "core${{ matrix.platform }}/test" "conformance${{ matrix.platform }}/test"
