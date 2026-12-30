@@ -73,6 +73,20 @@ object ProjectInfo {
       case _ => false
     }
 
+  /** The files in the folder `json5s/internal`. Their speed depends on `var`, `while`, `null`, `return` and `throw`.
+    * WartRemover and Scalafix skip these files completely, because WartRemover cannot turn off single rules for a file.
+    */
+  private def internalSources(config: Configuration): Def.Initialize[Task[Seq[File]]] = Def.task {
+    val internalFolders = (config / unmanagedSourceDirectories).value.map(_ / "json5s" / "internal")
+    (config / unmanagedSources)
+      .value
+      .filter(file => internalFolders.exists(folder => file.toPath.startsWith(folder.toPath)))
+  }
+
+  private def strictSources(config: Configuration): Def.Initialize[Task[Seq[File]]] = Def.task {
+    (config / unmanagedSources).value.diff(internalSources(config).value)
+  }
+
   // format: off
   def prefixedProjectName(name: String) = s"${props.RepoName}${if (name.isEmpty) "" else s"-$name"}"
   // format: on
@@ -122,6 +136,9 @@ object ProjectInfo {
         //      scalacOptions ~= (ops => ops.filter(_ != "UTF-8")),
         libraryDependencies ++= libs.tests.hedgehog.value,
         wartremoverErrors ++= Warts.allBut(Wart.Any, Wart.Nothing, Wart.ImplicitConversion, Wart.ImplicitParameter),
+        wartremoverExcluded ++= internalSources(Compile).value ++ internalSources(Test).value,
+        Compile / scalafix / unmanagedSources := strictSources(Compile).value,
+        Test / scalafix / unmanagedSources := strictSources(Test).value,
         Compile / console / scalacOptions :=
           (console / scalacOptions)
             .value
