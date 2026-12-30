@@ -143,7 +143,9 @@ object ProjectInfo {
           else
             ((ThisBuild / baseDirectory).value / ".scalafix-scala2.conf").some
         ),
-        scalacOptions ++= (if (isScala3(scalaVersion.value)) List("-no-indent", "-explain") else List("-Xsource:3")),
+        // As in Scala 3, `apply` and `copy` of a case class are private when its constructor is private.
+        scalacOptions ++= (if (isScala3(scalaVersion.value)) List("-no-indent", "-explain")
+                           else List("-Xsource:3", "-Xsource-features:case-apply-copy-access")),
         scalacOptions ++= List("-release", props.JavaVersion),
         javacOptions ++= List("--release", props.JavaVersion),
         //      scalacOptions ~= (ops => ops.filter(_ != "UTF-8")),
