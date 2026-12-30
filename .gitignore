@@ -71,3 +71,6 @@ hs_err_pid*
 
 # IntelliJ
 out/
+
+# More candidates for the benchmarks, with libraries that do not belong into the repository
+/modules/bench/local/

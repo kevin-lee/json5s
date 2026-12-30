@@ -7,6 +7,8 @@ import scoverage.ScoverageKeys.*
 import wartremover.WartRemover.autoImport.*
 import devoops.DevOopsGitHubPlugin.autoImport.findRepoOrgAndName
 
+import java.util.regex.Pattern
+
 /** @author Kevin Lee
   */
 object ProjectInfo {
@@ -73,19 +75,30 @@ object ProjectInfo {
       case _ => false
     }
 
-  /** The files in the folder `json5s/internal`. Their speed depends on `var`, `while`, `null`, `return` and `throw`.
-    * WartRemover and Scalafix skip these files completely, because WartRemover cannot turn off single rules for a file.
+  /** WartRemover and Scalafix skip all files below these folders, because WartRemover cannot turn off single rules for a
+    * file. The code in `json5s/internal` needs that: its speed depends on `var`, `while`, `null`, `return` and `throw`.
     */
-  private def internalSources(config: Configuration): Def.Initialize[Task[Seq[File]]] = Def.task {
-    val internalFolders = (config / unmanagedSourceDirectories).value.map(_ / "json5s" / "internal")
+  lazy val foldersWithoutLintRules = settingKey[Seq[File]]("The folders that WartRemover and Scalafix skip")
+
+  private def sourcesWithoutLintRules(config: Configuration): Def.Initialize[Task[Seq[File]]] = Def.task {
+    val folders = foldersWithoutLintRules.value
     (config / unmanagedSources)
       .value
-      .filter(file => internalFolders.exists(folder => file.toPath.startsWith(folder.toPath)))
+      .filter(file => folders.exists(folder => file.toPath.startsWith(folder.toPath)))
   }
 
   private def strictSources(config: Configuration): Def.Initialize[Task[Seq[File]]] = Def.task {
-    (config / unmanagedSources).value.diff(internalSources(config).value)
+    (config / unmanagedSources).value.diff(sourcesWithoutLintRules(config).value)
   }
+
+  /** `localFolder` can hold more candidates for the benchmarks. Git ignores it, and it does not have to exist. */
+  def benchSettings(localFolder: Def.Initialize[File]): SettingsDefinition = List(
+    foldersWithoutLintRules ++= (Compile / unmanagedSourceDirectories).value.map(_ / "json5s" / "bench" / "baseline"),
+    foldersWithoutLintRules += localFolder.value,
+    Compile / unmanagedSourceDirectories += localFolder.value / "src",
+    scalacOptions += s"-Wconf:src=${Pattern.quote(localFolder.value.getPath)}/.*:s",
+    libraryDependencies ++= LocalCandidates.libraries(localFolder.value / "libraries.txt"),
+  )
 
   // format: off
   def prefixedProjectName(name: String) = s"${props.RepoName}${if (name.isEmpty) "" else s"-$name"}"
@@ -136,7 +149,9 @@ object ProjectInfo {
         //      scalacOptions ~= (ops => ops.filter(_ != "UTF-8")),
         libraryDependencies ++= libs.tests.hedgehog.value,
         wartremoverErrors ++= Warts.allBut(Wart.Any, Wart.Nothing, Wart.ImplicitConversion, Wart.ImplicitParameter),
-        wartremoverExcluded ++= internalSources(Compile).value ++ internalSources(Test).value,
+        foldersWithoutLintRules := ((Compile / unmanagedSourceDirectories).value ++ (Test / unmanagedSourceDirectories).value)
+          .map(_ / "json5s" / "internal"),
+        wartremoverExcluded ++= sourcesWithoutLintRules(Compile).value ++ sourcesWithoutLintRules(Test).value,
         Compile / scalafix / unmanagedSources := strictSources(Compile).value,
         Test / scalafix / unmanagedSources := strictSources(Test).value,
         Compile / console / scalacOptions :=
