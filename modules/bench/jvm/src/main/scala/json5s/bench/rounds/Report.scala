@@ -20,7 +20,7 @@ object Report {
     summary match {
       case Summary(Workload(operation, kind), candidate, best, median, bytes) =>
         val aboveBest = (median / best - 1) * 100
-        f"| $operation | $kind | $candidate | $best%.0f | $median%.0f | $aboveBest%.0f%% | $bytes%.0f |"
+        f"| $operation | $kind | $candidate | $best%.1f | $median%.1f | $aboveBest%.0f%% | $bytes%.0f |"
     }
 
 }

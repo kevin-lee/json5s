@@ -1,8 +1,11 @@
 package json5s.bench.rounds
 
+import java.util.regex.Pattern
+
 /** @param classPrefix
   *   the start of the full class names. `json5s.bench.Baseline` stands for `json5s.bench.BaselineReadBench`,
-  *   `json5s.bench.BaselineReadJson5Bench` and `json5s.bench.BaselineWriteBench`. A candidate does not need all three.
+  *   `json5s.bench.BaselineReadJson5Bench`, `json5s.bench.BaselineReadStringBench` and
+  *   `json5s.bench.BaselineWriteBench`. A candidate does not need all of them.
   * @param jvmOptions
   *   more options for the JVM of this candidate
   */
@@ -10,11 +13,16 @@ final case class Candidate(name: String, classPrefix: String, jvmOptions: List[S
 
 object Candidate {
 
+  private val library: Candidate = Candidate("json5s", "json5s.bench.Json5s", Nil)
+
   /** The frozen prototype, without and with the JVM flag that opens the internals of `String`. */
   val baselines: List[Candidate] = List(
     Candidate("baseline", "json5s.bench.Baseline", Nil),
     Candidate("baseline-flag", "json5s.bench.Baseline", List("--add-opens=java.base/java.lang=ALL-UNNAMED")),
   )
+
+  /** The candidates of each run. A local file can add more. */
+  val standard: List[Candidate] = library :: baselines
 
   /** One candidate per line: the name, the class prefix and the JVM options, with spaces between them. */
   def parseAll(lines: List[String]): Either[String, List[Candidate]] = {
@@ -39,6 +47,18 @@ object Candidate {
       case (_, unknown :: _) => Left(s"unknown candidate `$unknown`, expected one of ${known.mkString(", ")}")
       case (Nil, Nil) =>
         Right(if (names.isEmpty) candidates else candidates.filter(candidate => names.contains(candidate.name)))
+    }
+  }
+
+  /** Each operation has one benchmark class. */
+  val operations: List[String] = List("Read", "ReadJson5", "ReadString", "Write")
+
+  implicit final class CandidateOps(private val candidate: Candidate) extends AnyVal {
+
+    /** A regular expression for the full names of the benchmark methods. No names select all operations. */
+    def benchmarks(names: List[String]): String = {
+      val selected = if (names.isEmpty) operations else names
+      s"^${Pattern.quote(candidate.classPrefix)}(${selected.mkString("|")})Bench\\."
     }
   }
 

@@ -69,6 +69,7 @@ lazy val conformanceJs     = conformance.js.settings(jsSettingsForFuture)
 lazy val conformanceNative = conformance.native.settings(nativeSettings)
 
 lazy val bench = module("bench", crossProject(JVMPlatform))
+  .dependsOn(core)
   .settings(noPublish)
   .jvmConfigure(_.enablePlugins(JmhPlugin))
   .settings(benchSettings(Def.setting((ThisBuild / baseDirectory).value / "modules" / "bench" / "local")))

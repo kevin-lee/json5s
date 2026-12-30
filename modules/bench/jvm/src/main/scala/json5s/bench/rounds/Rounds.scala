@@ -6,7 +6,6 @@ import org.openjdk.jmh.runner.Runner
 import org.openjdk.jmh.runner.options.{OptionsBuilder, VerboseMode}
 
 import java.nio.file.{Files, Path}
-import java.util.regex.Pattern
 import scala.jdk.CollectionConverters.*
 
 /** Measures all candidates in several rounds. Each workload of each candidate gets a new JVM in each round, because the
@@ -18,8 +17,8 @@ object Rounds {
     (for {
       arguments  <- Arguments.parse(args.toList)
       local      <- localCandidates(arguments.localCandidates.map(Path.of(_)))
-      candidates <- Candidate.select(Candidate.baselines ++ local, arguments.candidates)
-    } yield javaHomes(arguments).foreach(measure(_, arguments.rounds, candidates)))
+      candidates <- Candidate.select(Candidate.standard ++ local, arguments.candidates)
+    } yield javaHomes(arguments).foreach(measure(_, arguments, candidates)))
       .fold(exitWithError, identity)
 
   private def exitWithError(message: String): Unit = {
@@ -40,12 +39,12 @@ object Rounds {
   private def javaHomes(arguments: Arguments): List[String] =
     if (arguments.javaHomes.isEmpty) List(System.getProperty("java.home")) else arguments.javaHomes
 
-  private def measure(javaHome: String, rounds: Int, candidates: List[Candidate]): Unit = {
+  private def measure(javaHome: String, arguments: Arguments, candidates: List[Candidate]): Unit = {
     println(s"\n# $javaHome\n")
     val measurements = for {
-      (order, index) <- Schedule.rounds(candidates, rounds).zipWithIndex
+      (order, index) <- Schedule.rounds(candidates, arguments.rounds).zipWithIndex
       candidate      <- order
-      measurement    <- measureCandidate(javaHome, candidate)
+      measurement    <- measureCandidate(javaHome, candidate, arguments.operations)
     } yield {
       val times = measurement.iterations.map(time => f"$time%.1f").mkString(" ")
       println(
@@ -57,9 +56,9 @@ object Rounds {
     Report.table(Summary.of(measurements), candidates).foreach(println)
   }
 
-  private def measureCandidate(javaHome: String, candidate: Candidate): List[Measurement] = {
+  private def measureCandidate(javaHome: String, candidate: Candidate, operations: List[String]): List[Measurement] = {
     val options = new OptionsBuilder()
-      .include(s"^${Pattern.quote(candidate.classPrefix)}(Read|ReadJson5|Write)Bench\\.")
+      .include(candidate.benchmarks(operations))
       .jvm(Path.of(javaHome, "bin", "java").toString)
       .jvmArgsAppend(candidate.jvmOptions*)
       .addProfiler(classOf[GCProfiler])
