@@ -18,6 +18,9 @@ object ProjectInfo {
     val ScalaVersion       = Scala3Version
     val CrossScalaVersions = List(Scala2Version, Scala3Version)
 
+    /** The lowest Java version that can run the published class files. */
+    val JavaVersion = "17"
+
     val Org     = "io.kevinlee"
     val OrgName = ""
 
@@ -114,6 +117,8 @@ object ProjectInfo {
             ((ThisBuild / baseDirectory).value / ".scalafix-scala2.conf").some
         ),
         scalacOptions ++= (if (isScala3(scalaVersion.value)) List("-no-indent", "-explain") else List("-Xsource:3")),
+        scalacOptions ++= List("-release", props.JavaVersion),
+        javacOptions ++= List("--release", props.JavaVersion),
         //      scalacOptions ~= (ops => ops.filter(_ != "UTF-8")),
         libraryDependencies ++= libs.tests.hedgehog.value,
         wartremoverErrors ++= Warts.allBut(Wart.Any, Wart.Nothing, Wart.ImplicitConversion, Wart.ImplicitParameter),
