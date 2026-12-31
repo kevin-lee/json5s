@@ -87,6 +87,7 @@ object OptionsSpec extends Properties {
         "a.BWriteDoubleBench.write",
         "a.BWriteIntBench.write",
         "a.BWriteLongBench.write",
+        "a.BWriteStringBench.write",
       )
         .map(name => Result.assert(pattern.r.findFirstIn(name).isDefined).log(name)) ++
         List("a.BOtherBench.read", "aXBReadBench.read", "x.a.BReadBench.read", "a.BReadBenchmark.read")
