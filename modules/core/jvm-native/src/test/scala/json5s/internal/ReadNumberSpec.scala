@@ -2,6 +2,7 @@ package json5s.internal
 
 import hedgehog.*
 import hedgehog.runner.*
+import json5s.MaxDepth
 import json5s.internal.SimpleReader.Failure
 
 import java.math.BigInteger
@@ -42,8 +43,8 @@ object ReadNumberSpec extends Properties {
   private def load(reader: Reader, text: String, rules: Rules): Unit = {
     val old   = Array.fill[Byte](text.length + 60)('8')
     val input = (before + text + after).getBytes(ISO_8859_1)
-    reader.load(old, 0, old.length, rules)
-    reader.load(input, before.length, before.length + text.length, rules)
+    reader.load(old, 0, old.length, rules, MaxDepth(128))
+    reader.load(input, before.length, before.length + text.length, rules, MaxDepth(128))
   }
 
   private def result[A](reader: Reader, read: Reader => A): SimpleNumberReader.Result[A] =

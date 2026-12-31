@@ -1,6 +1,6 @@
 # Benchmarks
 
-This module measures how fast json5s reads strings and numbers, and how fast the frozen prototype reads and writes 512 order documents. The library cannot read whole documents yet. The module runs only on the Java Virtual Machine (JVM), and it is not published.
+This module measures how fast json5s reads strings and numbers, how fast it skips 512 order documents and reads them with a lookup for each key, and how fast the frozen prototype reads and writes them. The library has no fast decoder for whole documents yet. The module runs only on the Java Virtual Machine (JVM), and it is not published.
 
 ## Run them
 
@@ -20,7 +20,7 @@ The numbers are only valid when nothing else uses the machine. Close other progr
 | `--rounds <number>` | The number of rounds. The default is 5. |
 | `--java-home <folder>` | The Java version to measure. You can repeat it. The default is the version that runs the script. |
 | `--candidate <name>` | Measure only this candidate. You can repeat it. The default is all candidates. |
-| `--operation <name>` | Measure only this operation: `Read`, `ReadDouble`, `ReadInt`, `ReadJson5`, `ReadLong`, `ReadString` or `Write`. You can repeat it. The default is all operations. |
+| `--operation <name>` | Measure only this operation: `Read`, `ReadByName`, `ReadByNameJson5`, `ReadDouble`, `ReadInt`, `ReadJson5`, `ReadLong`, `ReadString`, `Skip`, `SkipJson5` or `Write`. You can repeat it. The default is all operations. |
 
 The environment variable `SCALA_VERSION` selects the Scala version, `2.13` or `3`. The default is `3`.
 
@@ -41,6 +41,15 @@ This one compares the number reader with it:
 modules/bench/run.sh --operation ReadInt --operation ReadLong --operation ReadDouble \
   --candidate json5s --candidate baseline
 ```
+
+This one compares white space, objects, arrays, keys and skipping with it:
+
+```sh
+modules/bench/run.sh --operation Skip --operation SkipJson5 --operation ReadByName --operation ReadByNameJson5 \
+  --candidate json5s --candidate baseline
+```
+
+`Skip` skips the whole document as one value. `ReadByName` reads an order with the general methods only: it looks up each key by its name, and the decoder (`OrderByName`) is the same for both candidates. The operations with `Json5` in their name use the rules of JSON5. They also read compact and pretty-printed JSON, so the table shows what these rules cost.
 
 Three candidates are always there. `json5s` is the library. `baseline` is the frozen prototype. `baseline-flag` is the same code with the JVM flag `--add-opens=java.base/java.lang=ALL-UNNAMED`.
 
@@ -87,16 +96,20 @@ class ExampleReadBench extends OrderReadBench {
 }
 ```
 
-The name of a class is the class prefix and one of seven endings. A candidate can leave out the benchmarks that its library does not support.
+The name of a class is the class prefix and one of eleven endings. A candidate can leave out the benchmarks that its library does not support.
 
 | Ending | Class to extend | Method to write |
 |---|---|---|
 | `ReadBench` | `OrderReadBench` | `readOrder` |
+| `ReadByNameBench` | `OrderReadByNameBench` | `readOrder` |
+| `ReadByNameJson5Bench` | `OrderReadByNameJson5Bench` | `readOrder` |
 | `ReadDoubleBench` | `ReadDoubleBench` | `load` and `readDouble` |
 | `ReadIntBench` | `ReadIntBench` | `load` and `readInt` |
 | `ReadJson5Bench` | `OrderReadJson5Bench` | `readOrder` |
 | `ReadLongBench` | `ReadLongBench` | `load` and `readLong` |
 | `ReadStringBench` | `ReadStringBench` | `load` and `readString` |
+| `SkipBench` | `OrderSkipBench` | `skipOrder` |
+| `SkipJson5Bench` | `OrderSkipJson5Bench` | `skipOrder` |
 | `WriteBench` | `OrderWriteBench` | `writeOrder` |
 
 This line in `candidates.txt` adds the class above:

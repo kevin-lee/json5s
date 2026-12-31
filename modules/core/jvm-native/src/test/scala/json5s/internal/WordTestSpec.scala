@@ -13,10 +13,14 @@ object WordTestSpec extends Properties {
   private val ignoresNonAscii =
     Case("doubleQuotesIgnoreNonAscii", WordTest.doubleQuotesIgnoreNonAscii(_), b => controlOrBackslash(b) || b == '"')
 
+  private val ignoresNonAsciiInSingleQuotes =
+    Case("singleQuotesIgnoreNonAscii", WordTest.singleQuotesIgnoreNonAscii(_), b => controlOrBackslash(b) || b == '\'')
+
   private val cases = List(
     Case("doubleQuotes", WordTest.doubleQuotes(_), b => controlOrBackslash(b) || b == '"' || b >= 0x80),
     Case("singleQuotes", WordTest.singleQuotes(_), b => controlOrBackslash(b) || b == '\'' || b >= 0x80),
     ignoresNonAscii,
+    ignoresNonAsciiInSingleQuotes,
     Case("zeros", WordTest.zeros(_), _ == 0),
   )
 
@@ -28,7 +32,8 @@ object WordTestSpec extends Properties {
         example(s"${c.name}: each byte value at each place", testEachByte(c)),
       )
     ) ++ List(
-      property("doubleQuotesIgnoreNonAscii marks all bytes right", testAllMarks(ignoresNonAscii))
+      property("doubleQuotesIgnoreNonAscii marks all bytes right", testAllMarks(ignoresNonAscii)),
+      property("singleQuotesIgnoreNonAscii marks all bytes right", testAllMarks(ignoresNonAsciiInSingleQuotes)),
     )
 
   /** The place of the first byte that the simple test accepts, or 8. */

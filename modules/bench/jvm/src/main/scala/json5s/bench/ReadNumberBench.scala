@@ -1,5 +1,6 @@
 package json5s.bench
 
+import json5s.MaxDepth
 import json5s.bench.baseline.Rd
 import json5s.internal.{Reader, Rules}
 import org.openjdk.jmh.annotations.*
@@ -105,19 +106,19 @@ abstract class ReadDoubleBench extends ReadNumberBench {
 
 class Json5sReadIntBench extends ReadIntBench {
   private val reader                             = new Reader
-  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json)
+  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json, MaxDepth(128))
   override def readInt(): Int                    = reader.readInt()
 }
 
 class Json5sReadLongBench extends ReadLongBench {
   private val reader                             = new Reader
-  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json)
+  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json, MaxDepth(128))
   override def readLong(): Long                  = reader.readLong()
 }
 
 class Json5sReadDoubleBench extends ReadDoubleBench {
   private val reader                             = new Reader
-  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json)
+  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json, MaxDepth(128))
   override def readDouble(): Double              = reader.readDouble()
 }
 
