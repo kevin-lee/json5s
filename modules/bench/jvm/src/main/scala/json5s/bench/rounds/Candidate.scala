@@ -66,6 +66,7 @@ object Candidate {
     "WriteDouble",
     "WriteInt",
     "WriteLong",
+    "WriteString",
   )
 
   implicit final class CandidateOps(private val candidate: Candidate) extends AnyVal {

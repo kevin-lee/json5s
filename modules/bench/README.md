@@ -1,6 +1,6 @@
 # Benchmarks
 
-This module measures how fast json5s reads strings and numbers and writes numbers, how fast it skips 512 order documents and reads them with a lookup for each key, and how fast the frozen prototype reads and writes them. The library has no fast decoder for whole documents yet. The module runs only on the Java Virtual Machine (JVM), and it is not published.
+This module measures how fast json5s reads and writes strings and numbers, how fast it skips 512 order documents and reads them with a lookup for each key, and how fast the frozen prototype reads and writes them. The library has no fast decoder for whole documents yet. The module runs only on the Java Virtual Machine (JVM), and it is not published.
 
 ## Run them
 
@@ -8,7 +8,7 @@ This module measures how fast json5s reads strings and numbers and writes number
 modules/bench/run.sh
 ```
 
-The script builds the benchmarks and stops sbt. Then it measures every candidate in five rounds. In each round, each document form of each candidate gets a new JVM, and the round starts with the next candidate. At the end it prints a table with the best and the median value in nanoseconds, and the bytes that it allocates. For `ReadString`, the values are for one string. For `ReadInt`, `ReadLong`, `ReadDouble`, `WriteInt`, `WriteLong` and `WriteDouble`, they are for one number. For the other operations, they are for one document.
+The script builds the benchmarks and stops sbt. Then it measures every candidate in five rounds. In each round, each document form of each candidate gets a new JVM, and the round starts with the next candidate. At the end it prints a table with the best and the median value in nanoseconds, and the bytes that it allocates. For `ReadString` and `WriteString`, the values are for one string. For `ReadInt`, `ReadLong`, `ReadDouble`, `WriteInt`, `WriteLong` and `WriteDouble`, they are for one number. For the other operations, they are for one document.
 
 - The best value is the best iteration of all rounds.
 - The median is the median of the best iterations of the rounds. When it is far above the best value, something disturbed the run.
@@ -20,7 +20,7 @@ The numbers are only valid when nothing else uses the machine. Close other progr
 | `--rounds <number>` | The number of rounds. The default is 5. |
 | `--java-home <folder>` | The Java version to measure. You can repeat it. The default is the version that runs the script. |
 | `--candidate <name>` | Measure only this candidate. You can repeat it. The default is all candidates. |
-| `--operation <name>` | Measure only this operation: `Read`, `ReadByName`, `ReadByNameJson5`, `ReadDouble`, `ReadInt`, `ReadJson5`, `ReadLong`, `ReadString`, `Skip`, `SkipJson5`, `Write`, `WriteDouble`, `WriteInt` or `WriteLong`. You can repeat it. The default is all operations. |
+| `--operation <name>` | Measure only this operation: `Read`, `ReadByName`, `ReadByNameJson5`, `ReadDouble`, `ReadInt`, `ReadJson5`, `ReadLong`, `ReadString`, `Skip`, `SkipJson5`, `Write`, `WriteDouble`, `WriteInt`, `WriteLong` or `WriteString`. You can repeat it. The default is all operations. |
 
 The environment variable `SCALA_VERSION` selects the Scala version, `2.13` or `3`. The default is `3`.
 
@@ -47,6 +47,12 @@ This one compares the number writer with it. Both candidates write the same byte
 ```sh
 modules/bench/run.sh --operation WriteInt --operation WriteLong --operation WriteDouble \
   --candidate json5s --candidate baseline
+```
+
+This one compares the string writer with it. Both candidates check the space once for each string, and they write the same bytes:
+
+```sh
+modules/bench/run.sh --operation WriteString --candidate json5s --candidate baseline
 ```
 
 This one compares white space, objects, arrays, keys and skipping with it:
@@ -103,7 +109,7 @@ class ExampleReadBench extends OrderReadBench {
 }
 ```
 
-The name of a class is the class prefix and one of 14 endings. A candidate can leave out the benchmarks that its library does not support.
+The name of a class is the class prefix and one of 15 endings. A candidate can leave out the benchmarks that its library does not support.
 
 | Ending | Class to extend | Method to write |
 |---|---|---|
@@ -121,6 +127,7 @@ The name of a class is the class prefix and one of 14 endings. A candidate can l
 | `WriteDoubleBench` | `WriteDoubleBench` | `writeDouble` |
 | `WriteIntBench` | `WriteIntBench` | `writeInt` |
 | `WriteLongBench` | `WriteLongBench` | `writeLong` |
+| `WriteStringBench` | `WriteStringBench` | `start`, `writeString` and `result` |
 
 This line in `candidates.txt` adds the class above:
 
