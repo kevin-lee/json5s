@@ -105,13 +105,22 @@ object WriteStringSpec extends Properties {
   private def checkBoth(value: String): Result =
     check(value, Rules.json, 0).and(check(value, Rules.json5, 0))
 
-  /** The result is right, and the reader gives the text back. */
+  /** The result is right, the text is still the same, and the reader gives it back. */
   def testText(piece: Gen[String]): Property =
     for {
       value <- text(piece).log("value")
       rules <- StringGens.rules.log("rules")
       after <- Gen.int(Range.linear(0, 40)).log("after")
-    } yield check(value, rules, after).and(readBack(value, rules) ==== value)
+    } yield {
+      val before = value.toList
+      Result.all(
+        List(
+          check(value, rules, after),
+          value.toList ==== before,
+          readBack(value, rules) ==== value,
+        )
+      )
+    }
 
   private def readBack(value: String, rules: Rules): String = {
     val writer = new Writer

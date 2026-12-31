@@ -7,20 +7,21 @@ import java.io.{PrintWriter, StringWriter}
 import java.nio.file.Path
 import java.util.spi.ToolProvider
 
-/** HotSpot does not inline a hot method with more than 325 bytecodes. It compiles `Writer.writeText` alone then, so the
-  * encoders that call it stay small. Smaller code made whole documents slower.
+/** HotSpot does not inline a hot method with more than 325 bytecodes. It compiles the two ways of
+  * `Writer.writeText` alone then, so the encoders that call them stay small. Smaller code made whole documents slower.
   */
 object WriterSizeSpec extends Properties {
 
   override def tests: List[Test] = List(
-    example("writeText is larger than the inline limit of HotSpot, and small enough to be compiled", testSize)
+    example("the way without the flag is larger than the inline limit of HotSpot", testSize("writeClosedText")),
+    example("the way with the flag is larger than the inline limit of HotSpot", testSize("writeOpenText")),
   )
 
   private val InlineLimit  = 325
   private val CompileLimit = 8000
 
-  def testSize: Result = {
-    val sizes = methodSizes("writeText")
+  def testSize(name: String): Result = {
+    val sizes = methodSizes(name)
     Result.all(
       List(
         sizes.length ==== 1,

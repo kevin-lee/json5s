@@ -13,16 +13,23 @@ final case class Candidate(name: String, classPrefix: String, jvmOptions: List[S
 
 object Candidate {
 
-  private val library: Candidate = Candidate("json5s", "json5s.bench.Json5s", Nil)
+  /** It opens the internals of `String`. */
+  private val flag: List[String] = List("--add-opens=java.base/java.lang=ALL-UNNAMED")
 
-  /** The frozen prototype, without and with the JVM flag that opens the internals of `String`. */
+  /** The library, without and with the JVM flag. */
+  private val library: List[Candidate] = List(
+    Candidate("json5s", "json5s.bench.Json5s", Nil),
+    Candidate("json5s-flag", "json5s.bench.Json5s", flag),
+  )
+
+  /** The frozen prototype, without and with the JVM flag. */
   val baselines: List[Candidate] = List(
     Candidate("baseline", "json5s.bench.Baseline", Nil),
-    Candidate("baseline-flag", "json5s.bench.Baseline", List("--add-opens=java.base/java.lang=ALL-UNNAMED")),
+    Candidate("baseline-flag", "json5s.bench.Baseline", flag),
   )
 
   /** The candidates of each run. A local file can add more. */
-  val standard: List[Candidate] = library :: baselines
+  val standard: List[Candidate] = library ++ baselines
 
   /** One candidate per line: the name, the class prefix and the JVM options, with spaces between them. */
   def parseAll(lines: List[String]): Either[String, List[Candidate]] = {

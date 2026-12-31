@@ -13,7 +13,7 @@ object OptionsSpec extends Properties {
     example("a line without a class prefix is an error", testWrongCandidate),
     example("the candidates are selected by name, in the order of the list", testSelect),
     example("unknown names and names that exist twice are errors", testWrongSelect),
-    example("json5s and the two baselines take part in each run", testStandard),
+    example("json5s and the baseline take part in each run, without and with the flag", testStandard),
     example("each operation of a candidate is a benchmark class", testBenchmarks),
   )
 
@@ -65,7 +65,12 @@ object OptionsSpec extends Properties {
     )
 
   def testStandard: Result =
-    Candidate.standard.map(_.name) ==== List("json5s", "baseline", "baseline-flag")
+    Candidate.standard.map(candidate => (candidate.name, candidate.jvmOptions)) ==== List(
+      ("json5s", Nil),
+      ("json5s-flag", List("--add-opens=java.base/java.lang=ALL-UNNAMED")),
+      ("baseline", Nil),
+      ("baseline-flag", List("--add-opens=java.base/java.lang=ALL-UNNAMED")),
+    )
 
   def testBenchmarks: Result = {
     val candidate = Candidate("x", "a.B", Nil)
