@@ -63,6 +63,9 @@ object Candidate {
     "Skip",
     "SkipJson5",
     "Write",
+    "WriteDouble",
+    "WriteInt",
+    "WriteLong",
   )
 
   implicit final class CandidateOps(private val candidate: Candidate) extends AnyVal {

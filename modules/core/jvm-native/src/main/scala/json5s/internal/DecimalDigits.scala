@@ -24,4 +24,16 @@ private[json5s] object DecimalDigits {
     fours * 42949672960001L >>> 32
   }
 
+  /** The 8 digits of a number below 10^8, from 0 to 9. The first digit is in the lowest byte. It is the opposite of
+    * [[join]]: groups of 4 digits, then pairs, then digits. Each product with a shift is a division by 100 or by 10.
+    */
+  @inline def split(number: Int): Long = {
+    val top      = number / 10000
+    val fours    = top.toLong | ((number - top * 10000).toLong << 32)
+    val hundreds = ((fours * 10486L) >>> 20) & 0x0000007f0000007fL
+    val pairs    = hundreds | ((fours - hundreds * 100L) << 16)
+    val tens     = ((pairs * 103L) >>> 10) & 0x000f000f000f000fL
+    tens | ((pairs - tens * 10L) << 8)
+  }
+
 }

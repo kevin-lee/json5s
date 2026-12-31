@@ -9,6 +9,7 @@ object DecimalDigitsSpec extends Properties {
 
   override def tests: List[Test] = List(
     property("the number of 8 digits", testJoin),
+    property("8 digits of a number", testSplit),
     example("the first byte that is not a digit", testNotDigits),
     example("the powers of ten", testPowers),
   )
@@ -19,6 +20,11 @@ object DecimalDigitsSpec extends Properties {
     for {
       number <- Gen.int(Range.linear(0, 99999999)).log("number")
     } yield DecimalDigits.join(valuesOf("%08d".format(number).getBytes(ISO_8859_1))) ==== number.toLong
+
+  def testSplit: Property =
+    for {
+      number <- Gen.int(Range.linear(0, 99999999)).log("number")
+    } yield DecimalDigits.split(number) ==== valuesOf("%08d".format(number).getBytes(ISO_8859_1))
 
   /** Every byte at every place, with bytes after it that can cause a carry. */
   def testNotDigits: Result =
