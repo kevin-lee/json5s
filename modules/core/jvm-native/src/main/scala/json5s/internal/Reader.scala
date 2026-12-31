@@ -1,5 +1,7 @@
 package json5s.internal
 
+import json5s.MaxDepth
+
 import java.nio.charset.StandardCharsets.ISO_8859_1
 import java.util.Arrays
 
@@ -8,6 +10,19 @@ import java.util.Arrays
   * A fast method accepts only what most documents have. It leaves for a slower method at the first byte that it does not
   * expect, and only the slower methods look at the rules. So plain JSON is as fast with the JSON5 rules as with the JSON
   * rules.
+  *
+  * The methods for objects and arrays skip white space, and they leave the reader at the first byte of the next key or
+  * value. A method that reads a value skips no white space. This reads an array of integers:
+  *
+  * {{{
+  * var hasNext = reader.openArray()
+  * while (hasNext) {
+  *   use(reader.readInt())
+  *   hasNext = reader.nextElement()
+  * }
+  * }}}
+  *
+  * An object works in the same way, with [[openObject]], a key before each value, and [[nextField]].
   *
   * A method throws a [[ReadFailure]] at the first error. After that, only [[load]] makes the reader usable again.
   *
@@ -24,11 +39,18 @@ final private[json5s] class Reader {
   private var shift = InputBuffer.Start
   private var json5 = false
 
+  /** The number of open objects and arrays, and the highest number that is possible. */
+  private var depth    = 0
+  private var maxDepth = 1
+
+  /** One bit for each open object or array inside a skipped value, at the number that [[depth]] had. 1 is an object. */
+  private var kinds = new Array[Long](2)
+
   /** The characters of a text that is not plain ASCII. */
   private var characters = new Array[Char](FirstCapacity)
 
   /** Starts to read the bytes of `source` from `from` until `until`. It copies them. */
-  def load(source: Array[Byte], from: Int, until: Int, rules: Rules): Unit = {
+  def load(source: Array[Byte], from: Int, until: Int, rules: Rules, limit: MaxDepth): Unit = {
     input.load(source, from, until)
     bytes = input.bytes
     place = InputBuffer.Start
@@ -37,12 +59,397 @@ final private[json5s] class Reader {
       case Rules.Json => false
       case Rules.Json5 => true
     }
+    depth = 0
+    maxDepth = limit.value
   }
 
   /** The place of the next byte in `source`. */
   def position: Int = place - shift
 
   private def fail(at: Int, message: String): Nothing = throw new ReadFailure(at - shift, message)
+
+  /** The first byte of the next key or value. It is 0 at the end of the input. */
+  def nextByte: Byte = bytes(place)
+
+  // White space
+
+  /** Skips the white space before the first value. The other methods skip all other white space.
+    *
+    * JSON5 has comments. The reader does not check that a comment is valid UTF-8.
+    */
+  def skipSpace(): Unit = { val _ = nextToken() }
+
+  /** Checks that nothing follows the value, except white space. */
+  def readEnd(): Unit = {
+    val _ = nextToken()
+    // the text can hold a zero byte too, so only the place shows the end
+    if (place < input.end) fail(place, "expected the end of the input")
+  }
+
+  /** Skips white space and returns the first byte after it, without taking it. The byte is 0 at the end. */
+  @inline private def nextToken(): Byte = {
+    val byte = bytes(place)
+    if (byte > ' ' && byte != '/') byte else tokenAfterSpace()
+  }
+
+  private def tokenAfterSpace(): Byte = {
+    place = WhiteSpace.endOfJson(bytes, place)
+    val byte = bytes(place)
+    if (byte > ' ' && byte != '/') byte else tokenAfterJson5Space()
+  }
+
+  /** Comments, more white space, and all bytes that cannot start a token. */
+  private def tokenAfterJson5Space(): Byte = {
+    var isSpace = json5
+    while (isSpace) {
+      val end = endOfJson5Space(place)
+      isSpace = end > place
+      if (isSpace) place = WhiteSpace.endOfJson(bytes, end)
+    }
+    bytes(place)
+  }
+
+  /** The place after one comment or one white space character that only JSON5 has, or `p` when there is none. */
+  private def endOfJson5Space(p: Int): Int =
+    if (bytes(p) != '/') WhiteSpace.endOfJson5Character(bytes, p)
+    else if (bytes(p + 1) == '/') WhiteSpace.endOfLineComment(bytes, p + 2, input.end)
+    else if (bytes(p + 1) == '*') {
+      val end = WhiteSpace.endOfBlockComment(bytes, p + 2, input.end)
+      if (end < 0) fail(input.end, "expected the end of the comment") else end
+    } else fail(p, "expected a comment")
+
+  // Objects and arrays
+
+  /** Opens an object. Its `{` must be the next byte.
+    *
+    * @return true when a key follows, and false when the object is empty. Then it is closed again.
+    */
+  def openObject(): Boolean = {
+    if (bytes(place) != '{') fail(place, "expected an object")
+    open()
+    nextToken() != '}' || close()
+  }
+
+  /** Goes on after the value of a field.
+    *
+    * @return true when a key follows, and false when the object is closed
+    */
+  def nextField(): Boolean = {
+    val byte = nextToken()
+    if (byte == ',') {
+      place += 1
+      nextToken() != '}' || closeAfterComma(NoKey)
+    } else if (byte == '}') close()
+    else fail(place, "expected , or }")
+  }
+
+  /** The same as [[openObject]] for an array. Its `[` must be the next byte. */
+  def openArray(): Boolean = {
+    if (bytes(place) != '[') fail(place, "expected an array")
+    open()
+    nextToken() != ']' || close()
+  }
+
+  /** The same as [[nextField]] for an array. */
+  def nextElement(): Boolean = {
+    val byte = nextToken()
+    if (byte == ',') {
+      place += 1
+      nextToken() != ']' || closeAfterComma(NoValue)
+    } else if (byte == ']') close()
+    else fail(place, "expected , or ]")
+  }
+
+  @inline private def open(): Unit = {
+    if (depth >= maxDepth) fail(place, s"expected at most ${maxDepth.toString} open objects and arrays")
+    depth += 1
+    place += 1
+  }
+
+  /** Takes the closing bracket. The result is always false: no key and no element follows. */
+  @inline private def close(): Boolean = {
+    depth -= 1
+    place += 1
+    false
+  }
+
+  /** Only JSON5 allows a comma after the last item. */
+  private def closeAfterComma(expected: String): Boolean = if (json5) close() else fail(place, expected)
+
+  // Keys
+
+  /** Reads a key and its colon. In JSON5, a key can have single quotes or no quotes.
+    *
+    * A key without quotes is an `IdentifierName` of ECMAScript 5.1, with the letters of [[NameCharacters]].
+    */
+  def readKey(): String = {
+    val key = if (bytes(place) == '"') readString() else otherKey()
+    readColon()
+    key
+  }
+
+  /** Reads a key and its colon, and looks for the full key in `keys`.
+    *
+    * @return the number of the field, or -1 when no field has this name
+    */
+  def readKey(keys: Keys): Int = {
+    val from   = place + 1
+    val end    = if (bytes(place) == '"') endOfPlainDoubleQuotes(bytes, from) else place
+    val number =
+      if (end > place && bytes(end) == '"') {
+        place = end + 1
+        keys.find(bytes, from, end)
+      } else findOtherKey(keys)
+    readColon()
+    number
+  }
+
+  private def readColon(): Unit = {
+    if (nextToken() != ':') fail(place, "expected :")
+    place += 1
+    val _ = nextToken()
+  }
+
+  /** A key without double quotes. */
+  private def otherKey(): String =
+    if (!json5) fail(place, NoKey)
+    else if (bytes(place) == '\'') readString()
+    else {
+      val from = place
+      val end  = endOfAsciiName(bytes, from)
+      if (isAsciiName(from, end)) {
+        place = end
+        new String(bytes, from, end - from, ISO_8859_1)
+      } else {
+        val count = decodeName(from)
+        new String(characters, 0, count)
+      }
+    }
+
+  /** Any key except plain ASCII in double quotes. */
+  private def findOtherKey(keys: Keys): Int = {
+    val from = place
+    val end  = if (json5) endOfAsciiName(bytes, from) else from
+    if (isAsciiName(from, end)) {
+      place = end
+      keys.find(bytes, from, end)
+    } else keys.find(if (bytes(from) == '"') readString() else otherKey())
+  }
+
+  /** A name has at least one character, and it does not start with a digit. An escape or a character that is not ASCII at
+    * `end` can continue it.
+    */
+  private def isAsciiName(from: Int, end: Int): Boolean =
+    end > from && (bytes(from) > '9' || bytes(from) == '$') && bytes(end) >= 0 && bytes(end) != '\\'
+
+  /** Decodes a name into [[characters]], and sets [[place]] to the byte after it.
+    *
+    * @return the number of characters
+    */
+  private def decodeName(from: Int): Int = {
+    val b      = bytes
+    var count  = 0
+    var p      = from
+    var isName = true
+    while (isName) {
+      val byte      = b(p)
+      var next      = p + 1
+      val character =
+        if (byte == '\\') {
+          if (b(next) != 'u') fail(next, "expected u after \\")
+          val escaped = hexadecimal(next + 1, 4, NoHexadecimalDigit)
+          if (!isNameCharacter(escaped, count)) fail(p, "expected an escape for a character of a name")
+          next = place
+          escaped
+        } else if (byte >= 0) byte.toInt
+        else if (byte < FirstOfThreeBytes) {
+          next = p + 2
+          twoBytes(p).toInt
+        } else if (byte < FirstOfFourBytes) {
+          val word = Mem.getInt(b, p)
+          val code = threeBytes(word.toLong)
+          if ((word & 0xc0c0f0) != 0x8080e0 || isMalformed(code)) fail(p, NotUtf8)
+          next = p + 3
+          code
+        } else {
+          val _ = fourBytes(p)
+          NoCharacter
+        }
+      isName = isNameCharacter(character, count)
+      if (isName) {
+        withRoomFor(count)(count) = character.toChar
+        count += 1
+        p = next
+      }
+    }
+    if (count == 0) fail(from, NoKey)
+    place = p
+    count
+  }
+
+  // true, false and null
+
+  /** Reads `true` or `false`. Its first byte must be the next byte. */
+  def readBoolean(): Boolean = {
+    val word = Mem.getInt(bytes, place)
+    if (word == True) {
+      place += 4
+      true
+    } else if (word == Fals && bytes(place + 4) == 'e') {
+      place += 5
+      false
+    } else {
+      // the word is broken, and `checkWord` reports the first wrong byte
+      if (bytes(place) == 't') checkWord("true", place)
+      else if (bytes(place) == 'f') checkWord("false", place)
+      fail(place, "expected true or false")
+    }
+  }
+
+  /** Reads `null` when its first byte is the next byte. Else it does nothing and returns false. */
+  def readNull(): Boolean = bytes(place) == 'n' && {
+    checkWord("null", place)
+    true
+  }
+
+  /** Checks that `word` is at `start`, and sets [[place]] to the byte after it. */
+  private def checkWord(word: String, start: Int): Unit = {
+    var i = 0
+    while (i < word.length) {
+      if (bytes(start + i) != word.charAt(i)) fail(start + i, s"expected $word")
+      i += 1
+    }
+    place = start + i
+  }
+
+  // Skipping
+
+  /** Skips a value of any shape. Its first byte must be the next byte.
+    *
+    * It accepts the same text as the methods that read a value, with one exception: it does not check that a string or a
+    * key in quotes is valid UTF-8. It checks the structure, the numbers, the escapes and the control characters, and it
+    * counts the open objects and arrays. It does not look for duplicate keys.
+    *
+    * It uses no recursion, so a high [[json5s.MaxDepth]] cannot overflow the stack here.
+    */
+  def skipValue(): Unit = {
+    val outside   = depth
+    var isAtValue = true
+    while (isAtValue) {
+      isAtValue = skipStart()
+      while (!isAtValue && depth > outside) isAtValue = if (isInObject) nextField() && skipKey() else nextElement()
+    }
+  }
+
+  /** Skips a value, or only the start of an object or array.
+    *
+    * @return true when the reader is at the first value inside the object or array
+    */
+  private def skipStart(): Boolean = {
+    val byte = bytes(place)
+    if (byte == '{') openObject() && {
+      setKind(true)
+      skipKey()
+    }
+    else if (byte == '[') openArray() && {
+      setKind(false)
+      true
+    }
+    else {
+      if (byte == '"') skipDoubleQuotes()
+      else if (byte == '-' || (byte >= '0' && byte <= '9')) skipNumber()
+      else if (byte == 't') checkWord("true", place)
+      else if (byte == 'f') checkWord("false", place)
+      else if (byte == 'n') checkWord("null", place)
+      else skipJson5Value(byte)
+      false
+    }
+  }
+
+  @inline private def isInObject: Boolean = (kinds(depth >> 6) >>> (depth & 63) & 1L) != 0L
+
+  private def setKind(isObject: Boolean): Unit = {
+    val i   = depth >> 6
+    if (i >= kinds.length) kinds = Arrays.copyOf(kinds, i * 2)
+    val bit = 1L << (depth & 63)
+    kinds(i) = if (isObject) kinds(i) | bit else kinds(i) & ~bit
+  }
+
+  /** The values that only JSON5 has. */
+  private def skipJson5Value(byte: Byte): Unit =
+    if (json5 && byte == '\'') skipSingleQuotes()
+    else if (json5 && (byte == '+' || byte == '.' || byte == 'I' || byte == 'N')) skipNumberSlowly()
+    else fail(place, NoValue)
+
+  /** Skips a key and its colon. It always returns true: a value follows. */
+  private def skipKey(): Boolean = {
+    if (bytes(place) == '"') skipDoubleQuotes() else skipOtherKey()
+    readColon()
+    true
+  }
+
+  private def skipOtherKey(): Unit =
+    if (!json5) fail(place, NoKey)
+    else if (bytes(place) == '\'') skipSingleQuotes()
+    else {
+      val end = endOfAsciiName(bytes, place)
+      if (isAsciiName(place, end)) place = end else { val _ = decodeName(place) }
+    }
+
+  private def skipDoubleQuotes(): Unit = {
+    var p = endOfDoubleQuotes(bytes, place + 1)
+    while (bytes(p) != '"') p = endOfDoubleQuotes(bytes, afterSpecial(p))
+    place = p + 1
+  }
+
+  private def skipSingleQuotes(): Unit = {
+    var p = endOfSingleQuotes(bytes, place + 1)
+    while (bytes(p) != '\'') p = endOfSingleQuotes(bytes, afterSpecial(p))
+    place = p + 1
+  }
+
+  /** The place after an escape or a control character in a skipped string. */
+  private def afterSpecial(p: Int): Int =
+    if (bytes(p) == '\\') {
+      val _ = escape(p + 1)
+      place
+    } else {
+      checkControlCharacter(p, bytes(p))
+      p + 1
+    }
+
+  /** Checks a number of any length, and does not compute its value. */
+  private def skipNumber(): Unit = {
+    val b     = bytes
+    val start = if (b(place) == '-') place + 1 else place
+    val point = endOfDigits(b, start)
+    val end   = if (b(point) == '.') endOfDigits(b, point + 1) else point
+    val next  = b(end) | 0x20
+    if (point == start || (point > start + 1 && b(start) == '0') || end == point + 1 || next == 'x') skipNumberSlowly()
+    else if (next == 'e') { val _ = readExponent(end + 1) }
+    else place = end
+  }
+
+  /** The forms of JSON5, and all errors. The checks are the ones of [[readDoubleSlowly]]. */
+  private def skipNumberSlowly(): Unit = {
+    val from  = place
+    val start = afterSign(from)
+    val first = bytes(start)
+    if (json5 && first == 'I') checkWord("Infinity", start)
+    else if (json5 && first == 'N') checkWord("NaN", start)
+    else if (isHexadecimal(start)) {
+      var p = start + 2
+      while (hexadecimalDigit(bytes(p)) >= 0) p += 1
+      place = p
+    } else {
+      if (!(json5 && first == '.')) checkFirstDigits(from, start)
+      val point = endOfDigits(bytes, start)
+      val end   = if (bytes(point) == '.') endOfDigits(bytes, point + 1) else point
+      if (end == point + 1 && (!json5 || point == start)) fail(end, NoDigit)
+      if ((bytes(end) | 0x20) == 'e') { val _ = readExponent(end + 1) }
+      else place = end
+    }
+  }
 
   // Strings
 
@@ -51,14 +458,10 @@ final private[json5s] class Reader {
     * An escape can stand for half of a surrogate pair. The result keeps it, as JavaScript does.
     */
   def readString(): String = {
-    val first = bytes(place)
-    if (first == '"') {
+    if (bytes(place) == '"') {
       place += 1
       textInDoubleQuotes()
-    } else if (first == '\'' && json5) {
-      place += 1
-      textInSingleQuotes()
-    } else fail(place, "expected a string")
+    } else textInSingleQuotes()
   }
 
   private def textInDoubleQuotes(): String = {
@@ -70,7 +473,10 @@ final private[json5s] class Reader {
     } else decodeText(from, end, '"')
   }
 
+  /** Only JSON5 has single quotes. */
   private def textInSingleQuotes(): String = {
+    if (!json5 || bytes(place) != '\'') fail(place, "expected a string")
+    place += 1
     val from = place
     val end  = endOfPlainSingleQuotes(bytes, from)
     if (bytes(end) == '\'') {
@@ -206,7 +612,7 @@ final private[json5s] class Reader {
       case 'n' => '\n'.toInt
       case 'r' => '\r'.toInt
       case 't' => '\t'.toInt
-      case 'u' => hexadecimal(p + 1, 4)
+      case 'u' => hexadecimal(p + 1, 4, NoEnd)
       case byte =>
         if (p >= input.end) fail(p, NoEnd)
         else if (json5) json5Escape(p, byte)
@@ -217,7 +623,7 @@ final private[json5s] class Reader {
   private def json5Escape(p: Int, byte: Int): Int =
     byte match {
       case 'v' => 0x0b
-      case 'x' => hexadecimal(p + 1, 2)
+      case 'x' => hexadecimal(p + 1, 2, NoEnd)
       case '0' =>
         val next = bytes(p + 1)
         if (next >= '0' && next <= '9') fail(p + 1, "expected no digit after \\0") else 0
@@ -236,13 +642,16 @@ final private[json5s] class Reader {
         }
     }
 
-  /** Reads the digits of an escape, and sets [[place]] to the byte after them. */
-  private def hexadecimal(from: Int, count: Int): Int = {
+  /** Reads the digits of an escape, and sets [[place]] to the byte after them.
+    *
+    * @param atEnd the message when the input ends before the last digit
+    */
+  private def hexadecimal(from: Int, count: Int, atEnd: String): Int = {
     var value = 0
     var p     = from
     while (p < from + count) {
       val digit = hexadecimalDigit(bytes(p))
-      if (digit < 0) fail(p, if (p >= input.end) NoEnd else NoHexadecimalDigit)
+      if (digit < 0) fail(p, if (p >= input.end) atEnd else NoHexadecimalDigit)
       value = value << 4 | digit
       p += 1
     }
@@ -410,24 +819,18 @@ final private[json5s] class Reader {
     val start = afterSign(from)
     val first = bytes(start)
     val value =
-      if (json5 && first == 'I') readName("Infinity", start, Double.PositiveInfinity)
-      else if (json5 && first == 'N') readName("NaN", start, Double.NaN)
-      else if (isHexadecimal(start)) readHexadecimalDouble(start + 2)
+      if (json5 && first == 'I') {
+        checkWord("Infinity", start)
+        Double.PositiveInfinity
+      } else if (json5 && first == 'N') {
+        checkWord("NaN", start)
+        Double.NaN
+      } else if (isHexadecimal(start)) readHexadecimalDouble(start + 2)
       else {
         if (!(json5 && first == '.')) checkFirstDigits(from, start)
         readDecimalDouble(start)
       }
     if (bytes(from) == '-') -value else value
-  }
-
-  private def readName(name: String, start: Int, value: Double): Double = {
-    var i = 0
-    while (i < name.length) {
-      if (bytes(start + i) != name.charAt(i)) fail(start + i, s"expected $name")
-      i += 1
-    }
-    place = start + i
-    value
   }
 
   /** `start` is the place of the first digit, or of the point in JSON5. */
@@ -578,6 +981,12 @@ private[json5s] object Reader {
   /** A number without a sign and with 19 digits always fits into the 64 bits of a `Long`. */
   final private val MostDigits = 19
 
+  /** The first 4 bytes of `true` and of `false`. */
+  final private val True = 0x65757274
+  final private val Fals = 0x736c6166
+
+  final private val NoKey              = "expected a key"
+  final private val NoValue            = "expected a value"
   final private val NotUtf8            = "expected valid UTF-8"
   final private val NoEnd              = "expected the end of the string"
   final private val NotAnEscape        = "expected a valid escape"
@@ -625,6 +1034,71 @@ private[json5s] object Reader {
     }
     p
   }
+
+  /** The same as [[endOfPlainDoubleQuotes]], but bytes from 0x80 do not stop it. */
+  def endOfDoubleQuotes(bytes: Array[Byte], from: Int): Int = {
+    var p = from
+    while (true) {
+      val first  = WordTest.doubleQuotesIgnoreNonAscii(Mem.getLong(bytes, p))
+      if (first != 0L) return p + WordTest.firstMarked(first)
+      val second = WordTest.doubleQuotesIgnoreNonAscii(Mem.getLong(bytes, p + 8))
+      if (second != 0L) return p + 8 + WordTest.firstMarked(second)
+      val third  = WordTest.doubleQuotesIgnoreNonAscii(Mem.getLong(bytes, p + 16))
+      if (third != 0L) return p + 16 + WordTest.firstMarked(third)
+      val fourth = WordTest.doubleQuotesIgnoreNonAscii(Mem.getLong(bytes, p + 24))
+      if (fourth != 0L) return p + 24 + WordTest.firstMarked(fourth)
+      p += 32
+    }
+    p
+  }
+
+  /** The same as [[endOfPlainSingleQuotes]], but bytes from 0x80 do not stop it. */
+  def endOfSingleQuotes(bytes: Array[Byte], from: Int): Int = {
+    var p = from
+    while (true) {
+      val first  = WordTest.singleQuotesIgnoreNonAscii(Mem.getLong(bytes, p))
+      if (first != 0L) return p + WordTest.firstMarked(first)
+      val second = WordTest.singleQuotesIgnoreNonAscii(Mem.getLong(bytes, p + 8))
+      if (second != 0L) return p + 8 + WordTest.firstMarked(second)
+      val third  = WordTest.singleQuotesIgnoreNonAscii(Mem.getLong(bytes, p + 16))
+      if (third != 0L) return p + 16 + WordTest.firstMarked(third)
+      val fourth = WordTest.singleQuotesIgnoreNonAscii(Mem.getLong(bytes, p + 24))
+      if (fourth != 0L) return p + 24 + WordTest.firstMarked(fourth)
+      p += 32
+    }
+    p
+  }
+
+  /** The place of the first byte from `from` that is not a decimal digit. */
+  private def endOfDigits(bytes: Array[Byte], from: Int): Int = {
+    var p     = from
+    var count = countDigits(Mem.getLong(bytes, p))
+    while (count == 8) {
+      p += 8
+      count = countDigits(Mem.getLong(bytes, p))
+    }
+    p + count
+  }
+
+  @inline private def countDigits(word: Long): Int =
+    WordTest.firstMarked(DecimalDigits.notDigits(DecimalDigits.values(word)))
+
+  /** The place of the first byte from `from` that is not an ASCII letter, a digit, `$` or `_`. */
+  private def endOfAsciiName(bytes: Array[Byte], from: Int): Int = {
+    var p = from
+    while (isAsciiNameByte(bytes(p))) p += 1
+    p
+  }
+
+  @inline private def isAsciiNameByte(byte: Byte): Boolean = {
+    val lower = byte | 0x20
+    (lower >= 'a' && lower <= 'z') || (byte >= '0' && byte <= '9') || byte == '_' || byte == '$'
+  }
+
+  /** @param count the number of characters before it. The first character of a name cannot be a digit or a mark. */
+  private def isNameCharacter(character: Int, count: Int): Boolean =
+    character != NoCharacter &&
+      (if (count == 0) NameCharacters.isStart(character.toChar) else NameCharacters.isPart(character.toChar))
 
   /** The value of the lowest 3 bytes of a word. */
   @inline private def threeBytes(word: Long): Int =

@@ -1,5 +1,6 @@
 package json5s.bench
 
+import json5s.MaxDepth
 import json5s.bench.baseline.Rd
 import json5s.internal.{Reader, Rules}
 import org.openjdk.jmh.annotations.*
@@ -51,7 +52,7 @@ class Json5sReadStringBench extends ReadStringBench {
 
   private val reader = new Reader
 
-  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json5)
+  override def load(document: Array[Byte]): Unit = reader.load(document, 0, document.length, Rules.json5, MaxDepth(128))
 
   override def readString(): String = reader.readString()
 

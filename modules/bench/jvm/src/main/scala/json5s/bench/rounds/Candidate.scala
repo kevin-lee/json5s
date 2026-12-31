@@ -51,7 +51,19 @@ object Candidate {
   }
 
   /** Each operation has one benchmark class. */
-  val operations: List[String] = List("Read", "ReadDouble", "ReadInt", "ReadJson5", "ReadLong", "ReadString", "Write")
+  val operations: List[String] = List(
+    "Read",
+    "ReadByName",
+    "ReadByNameJson5",
+    "ReadDouble",
+    "ReadInt",
+    "ReadJson5",
+    "ReadLong",
+    "ReadString",
+    "Skip",
+    "SkipJson5",
+    "Write",
+  )
 
   implicit final class CandidateOps(private val candidate: Candidate) extends AnyVal {
 

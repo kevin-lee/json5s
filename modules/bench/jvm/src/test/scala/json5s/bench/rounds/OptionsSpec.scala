@@ -74,11 +74,15 @@ object OptionsSpec extends Properties {
     Result.all(
       List(
         "a.BReadBench.read",
+        "a.BReadByNameBench.read",
+        "a.BReadByNameJson5Bench.read",
         "a.BReadDoubleBench.read",
         "a.BReadIntBench.read",
         "a.BReadJson5Bench.read",
         "a.BReadLongBench.read",
         "a.BReadStringBench.read",
+        "a.BSkipBench.skip",
+        "a.BSkipJson5Bench.skip",
         "a.BWriteBench.write"
       )
         .map(name => Result.assert(pattern.r.findFirstIn(name).isDefined).log(name)) ++

@@ -2,6 +2,7 @@ package json5s.internal
 
 import hedgehog.*
 import hedgehog.runner.*
+import json5s.MaxDepth
 import json5s.internal.SimpleReader.{Failure, Success}
 import json5s.internal.StringGens.{Piece, Text}
 
@@ -57,7 +58,7 @@ object ReadStringSpec extends Properties {
     until: Int,
     rules: Rules,
   ): Either[Failure, Success] = {
-    reader.load(input, from, until, rules)
+    reader.load(input, from, until, rules, MaxDepth(128))
     readNext(reader)
   }
 
@@ -327,7 +328,7 @@ object ReadStringSpec extends Properties {
     val old    = Array.fill[Byte](input.length + 50)(quote.toByte)
     Result.all(
       List.range(0, input.length).map { until =>
-        reader.load(old, 0, old.length, rules)
+        reader.load(old, 0, old.length, rules, MaxDepth(128))
         val actual = readWith(reader, input, 0, until, rules)
         Result
           .all(List(Result.assert(actual.isLeft), actual ==== SimpleReader.read(input, 0, until, rules)))
@@ -380,7 +381,7 @@ object ReadStringSpec extends Properties {
       val input   = before.toArray ++ sources.flatten ++ after
       val until   = input.length - after.length
       val reader  = new Reader
-      reader.load(input, before.length, until, Rules.json)
+      reader.load(input, before.length, until, Rules.json, MaxDepth(128))
       val actual  = texts.map(_ => readNext(reader))
       Result.all(
         List(
@@ -411,7 +412,7 @@ object ReadStringSpec extends Properties {
 
   def testNoStackTrace: Result = {
     val reader = new Reader
-    reader.load(Array.empty, 0, 0, Rules.json)
+    reader.load(Array.empty, 0, 0, Rules.json, MaxDepth(128))
     Try(reader.readString()).fold(
       error => error.getStackTrace.length ==== 0,
       value => Result.failure.log(s"it did not fail: $value"),

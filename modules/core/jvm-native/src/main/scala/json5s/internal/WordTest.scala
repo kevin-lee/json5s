@@ -42,6 +42,14 @@ private[json5s] object WordTest {
       ((low ^ 0x5c5c5c5c5c5c5c5cL) + 0x7f7f7f7f7f7f7f7fL)) & ~word & HighBits
   }
 
+  /** The same as [[singleQuotes]], but it never marks a byte from 0x80. All marks are exact. */
+  @inline def singleQuotesIgnoreNonAscii(word: Long): Long = {
+    val low = word & 0x7f7f7f7f7f7f7f7fL
+    ~(((low ^ 0x2727272727272727L) + 0x7f7f7f7f7f7f7f7fL) &
+      ((low ^ 0x5c5c5c5c5c5c5c5cL) + 0x7f7f7f7f7f7f7f7fL) &
+      (low + 0x6060606060606060L)) & ~word & HighBits
+  }
+
   /** Finds the bytes that are 0. To find another byte, flip its bits first: `zeros(word ^ 0x2a2a2a2a2a2a2a2aL)` finds
     * each `*`.
     */

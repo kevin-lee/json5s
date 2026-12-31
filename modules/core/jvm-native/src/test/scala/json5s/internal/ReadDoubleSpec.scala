@@ -2,6 +2,7 @@ package json5s.internal
 
 import hedgehog.*
 import hedgehog.runner.*
+import json5s.MaxDepth
 
 import java.math.{BigDecimal, BigInteger}
 import java.nio.charset.StandardCharsets.ISO_8859_1
@@ -35,7 +36,7 @@ object ReadDoubleSpec extends Properties {
   /** An error message when the text gives another double than `expected`. */
   private def difference(text: String, expected: Double): Option[String] = {
     val input  = text.getBytes(ISO_8859_1)
-    reader.load(input, 0, input.length, Rules.json)
+    reader.load(input, 0, input.length, Rules.json, MaxDepth(128))
     val actual = reader.readDouble()
     if (
       java.lang.Double.doubleToLongBits(actual) == java.lang.Double.doubleToLongBits(expected) &&
