@@ -10,4 +10,11 @@ private[json5s] object ControlCharacters {
     if (Character.isISOControl(c) || "\u2028\u2029".contains(c.toString)) "\\u%04x".format(c.toInt)
     else c.toString
 
+  /** Escapes each control character in a text, except tabs. */
+  def escapeAll(text: String): String =
+    text.flatMap {
+      case '\t' => "\t"
+      case c => escape(c)
+    }
+
 }

@@ -4,17 +4,21 @@ import java.nio.charset.StandardCharsets.UTF_8
 
 /** Writes one JSON or JSON5 text as UTF-8. [[WriterBase]] has the rules for the space and for failures.
   *
+  * '''Not stable.''' This class is public, because generated code calls it from the package of a user. Its methods can change in
+  * every release.
+  *
   * This class has the two ways to copy a string on the JVM: with public methods only, and from the private array of the
-  * string when the user has opened it (see [[StringBytes]]).
+  * string when the user has opened it (see `StringBytes`).
   */
-final private[json5s] class Writer private[internal] (initial: Array[Byte], initialLimit: Int)
+final class Writer private[internal] (initial: Array[Byte], initialLimit: Int)
     extends WriterBase(initial, initialLimit) {
 
-  def this() = this(new Array[Byte](WriterBase.FirstCapacity), WriterBase.FirstCapacity - WriterBase.SpareBytes)
+  private[json5s] def this() =
+    this(new Array[Byte](WriterBase.FirstCapacity), WriterBase.FirstCapacity - WriterBase.SpareBytes)
 
   /** Writes the text of a string without its quotes, and reserves `after` bytes for everything up to the next string.
     *
-    * Half of a surrogate pair becomes an escape. In JSON5, U+2028 and U+2029 do too. It throws a [[WriteFailure]] for
+    * Half of a surrogate pair becomes an escape. In JSON5, U+2028 and U+2029 do too. It throws a `WriteFailure` for
     * `null`, and when the text does not fit into an array.
     */
   def writeText(text: String, after: Int): Unit =

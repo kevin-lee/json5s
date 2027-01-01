@@ -1,36 +1,50 @@
 package json5s.internal
 
+import json5s.JsonPath
+
 import scala.annotation.unused
 import scala.scalajs.js
 
 /** Writes one JSON or JSON5 text as a string of the JavaScript (JS) engine.
   *
+  * '''Not stable.''' This class is public, because generated code calls it from the package of a user. Its methods can change in
+  * every release.
+  *
   * It has the methods of the `Writer` for the JVM and Scala Native, and it gives the same text. That class writes bytes
   * into an array. A JS engine joins strings fast, so here each method joins one more piece. There is no array, so
   * [[reserve]] and the parameter `after` of [[writeText]] have no effect.
   *
-  * '''Failures.''' A value without a text in the format throws a [[WriteFailure]], and a text that is too long does too.
-  * The text is not complete then, and the writer is ready for the next [[start]].
+  * '''Failures.''' A value without a text in the format throws a `WriteFailure`, and a text that is too long does too.
+  * The text is not complete then, and the writer is ready for the next `start`.
   *
   * One writer can be used again and again.
   */
-final private[json5s] class Writer {
+final class Writer private[json5s] () {
 
   private var text = ""
 
   private var rules: Rules = Rules.json
 
   /** Starts a new text and forgets the old one, also after a failure. */
-  def start(newRules: Rules): Unit = {
+  private[json5s] def start(newRules: Rules): Unit = {
     rules = newRules
     text = ""
   }
 
   /** The text as UTF-8. */
-  def toBytes: Array[Byte] = Utf8.encode(text)
+  private[json5s] def toBytes: Array[Byte] = Utf8.encode(text)
 
   /** The text as a string. */
-  def toText: String = text
+  private[json5s] def toText: String = text
+
+  /** After a failure, the path of the value that the writer could not write. */
+  private[json5s] def path: JsonPath = Locate.pathInString(text)
+
+  /** Ends the use of the writer. It forgets the text, so it can always wait in the pool for the next call. */
+  private[json5s] def endUse(): Boolean = {
+    text = ""
+    true
+  }
 
   /** Does nothing. The writers for the other platforms need the number of bytes that follow. */
   def reserve(size: Int): Unit = ()
@@ -55,7 +69,7 @@ final private[json5s] class Writer {
   /** The engine prints the format of ECMAScript. Only -0.0 differs: it is `-0` here, so that each double reads back as the
     * same double.
     *
-    * In JSON, it throws a [[WriteFailure]] for `NaN` and the infinities.
+    * In JSON, it throws a `WriteFailure` for `NaN` and the infinities.
     */
   def writeDouble(value: Double): Unit =
     if (value == 0.0) append(if (1.0 / value < 0.0) "-0" else "0")
@@ -66,7 +80,7 @@ final private[json5s] class Writer {
 
   /** Writes the text of a string without its quotes.
     *
-    * Half of a surrogate pair becomes an escape. In JSON5, U+2028 and U+2029 do too. It throws a [[WriteFailure]] for
+    * Half of a surrogate pair becomes an escape. In JSON5, U+2028 and U+2029 do too. It throws a `WriteFailure` for
     * `null`.
     */
   def writeText(value: String, @unused after: Int): Unit = {

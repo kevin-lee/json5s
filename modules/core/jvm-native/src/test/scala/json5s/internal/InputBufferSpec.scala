@@ -97,7 +97,7 @@ object InputBufferSpec extends Properties {
                    )
                    .log("length")
     } yield {
-      val capacity = InputBuffer.capacityFor(current, length)
+      val capacity = InputBuffer.capacityFor(current, length.toLong)
       Result.all(
         List(
           Result.assert(capacity >= length + 40).log("too small"),

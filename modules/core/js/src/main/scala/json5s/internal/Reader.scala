@@ -1,11 +1,15 @@
 package json5s.internal
 
-import json5s.MaxDepth
+import json5s.{DuplicateKeys, MaxDepth, UnknownFields}
 
 import java.util.Arrays
+import scala.annotation.unused
 import scala.scalajs.js
 
 /** Reads values from the string of the JavaScript (JS) engine, with the rules of JSON or JSON5.
+  *
+  * '''Not stable.''' This class is public, because generated code calls it from the package of a user. Its methods can change in
+  * every release. Change an existing codec with `emap` or `imap` if you can.
   *
   * It has the methods of the `Reader` for the JVM and Scala Native, and they leave the reader at the same places. That
   * class works on bytes, because 8 of them fit into a machine word. A JS engine keeps text in its own string type, and a
@@ -28,9 +32,9 @@ import scala.scalajs.js
   *
   * An object works in the same way, with [[openObject]], a key before each value, and [[nextField]].
   *
-  * A method throws a [[ReadFailure]] at the first error. After that, only `load` makes the reader usable again.
+  * A method throws a `ReadFailure` at the first error. After that, only `load` makes the reader usable again.
   */
-final private[json5s] class Reader {
+final class Reader private[json5s] () {
   import Reader.*
 
   /** The whole input. */
@@ -42,7 +46,7 @@ final private[json5s] class Reader {
   /** Where the input starts in the array of the caller, or -1 when the input is a string. */
   private var firstByte = NoBytes
 
-  /** True when [[text]] has a mark of [[Utf8]] for each malformed byte. */
+  /** True when [[text]] has a mark of `Utf8` for each malformed byte. */
   private var isMalformed = false
 
   private var json5 = false
@@ -51,11 +55,15 @@ final private[json5s] class Reader {
   private var depth    = 0
   private var maxDepth = 1
 
+  /** What the options say about unknown fields and duplicate keys. */
+  private var skipsUnknownFields   = true
+  private var allowsRepeatedFields = false
+
   /** One bit for each open object or array inside a skipped value, at the number that [[depth]] had. 1 is an object. */
   private var kinds = new Array[Int](4)
 
   /** Starts to read the bytes of `source` from `from` until `until`. They become a string first. */
-  def load(source: Array[Byte], from: Int, until: Int, rules: Rules, limit: MaxDepth): Unit = {
+  private[json5s] def load(source: Array[Byte], from: Int, until: Int, rules: Rules, limit: MaxDepth): Unit = {
     val decoded = Utf8.decode(source, from, until)
     start(if (decoded eq null) Utf8.decodeMalformed(source, from, until) else decoded, rules, limit)
     firstByte = from
@@ -63,7 +71,7 @@ final private[json5s] class Reader {
   }
 
   /** Starts to read a string. Half of a surrogate pair in a text stays as it is. */
-  def load(source: String, rules: Rules, limit: MaxDepth): Unit = {
+  private[json5s] def load(source: String, rules: Rules, limit: MaxDepth): Unit = {
     start(source, rules, limit)
     firstByte = NoBytes
     isMalformed = false
@@ -75,6 +83,15 @@ final private[json5s] class Reader {
     json5 = rules eq Rules.Json5
     depth = 0
     maxDepth = limit.value
+  }
+
+  /** Ends the use of the reader. It forgets the input, so that the pool does not keep it in memory.
+    *
+    * @return true when it can wait in the pool for the next call. After a very deep document it cannot.
+    */
+  private[json5s] def endUse(): Boolean = {
+    text = ""
+    kinds.length <= Reader.MostKinds
   }
 
   /** The place of the next character in the input. It counts bytes when the input is an array, and characters when it is a
@@ -101,7 +118,7 @@ final private[json5s] class Reader {
   /** The whole input. The next character is at [[nextPlace]]. */
   def source: String = text
 
-  /** The place of the next character in [[source]]. */
+  /** The place of the next character in [[source]], also for [[failAt]]. Unlike [[position]], it needs no time. */
   def nextPlace: Int = place
 
   /** Takes `count` characters that the codec has compared. It always returns true. */
@@ -110,13 +127,39 @@ final private[json5s] class Reader {
     true
   }
 
+  /** Sets what [[skipUnknownField]] and [[repeatedField]] do. Call it after each `load`. */
+  private[json5s] def setFieldRules(unknownFields: UnknownFields, duplicateKeys: DuplicateKeys): Unit = {
+    skipsUnknownFields = unknownFields == UnknownFields.Skip
+    allowsRepeatedFields = duplicateKeys == DuplicateKeys.KeepLast
+  }
+
+  // For decoders of objects
+
+  /** Skips the value of a field that the type does not have, or fails when the options reject such fields.
+    *
+    * Call it directly after `readKey`, so that the path of the error names the field.
+    */
+  def skipUnknownField(): Unit = if (skipsUnknownFields) skipValue() else fail(place, "expected a known field")
+
+  /** Call this directly after `readKey` when the object already had the key. It returns when the options keep the last
+    * value, and it fails when they reject duplicate keys.
+    */
+  def repeatedField(): Unit = if (!allowsRepeatedFields) fail(place, "expected each field only once")
+
+  /** Stops the decoder with an error.
+    *
+    * @param place a result of [[nextPlace]]. It decides the path: the start of a value gives the path of the value.
+    * @param message what the decoder expected, for example `expected an email address`
+    */
+  def failAt(place: Int, message: String): Nothing = fail(place, message)
+
   // White space
 
   /** Skips the white space before the first value. The other methods skip all other white space. */
-  def skipSpace(): Unit = { val _ = nextToken() }
+  private[json5s] def skipSpace(): Unit = { val _ = nextToken() }
 
   /** Checks that nothing follows the value, except white space. */
-  def readEnd(): Unit = {
+  private[json5s] def readEnd(): Unit = {
     val _ = nextToken()
     if (place < text.length) fail(place, "expected the end of the input")
   }
@@ -242,7 +285,7 @@ final private[json5s] class Reader {
 
   /** Reads a key and its colon. In JSON5, a key can have single quotes or no quotes.
     *
-    * A key without quotes is an `IdentifierName` of ECMAScript 5.1, with the letters of [[NameCharacters]].
+    * A key without quotes is an `IdentifierName` of ECMAScript 5.1, with the letters of `NameCharacters`.
     */
   def readKey(): String = {
     val key = if (at(place) == '"') readString() else otherKey()
@@ -784,6 +827,12 @@ final private[json5s] class Reader {
 }
 
 private[json5s] object Reader {
+
+  /** 64 KB. The `Pool` for the JVM and Scala Native has the same limit for each buffer. */
+  final private val MostKinds = 16 * 1024
+
+  /** A failure after `load(source: String, ...)` already counts characters. */
+  def positionInString(@unused text: String, position: Int): Int = position
 
   final private val NoBytes = -1
 

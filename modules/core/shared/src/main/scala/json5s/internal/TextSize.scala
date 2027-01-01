@@ -1,7 +1,10 @@
 package json5s.internal
 
-/** The length of the longest text of each type. A caller reserves this space before it writes the value. */
-private[json5s] object TextSize {
+/** The length of the longest text of each type. A caller reserves this space before it writes the value.
+  *
+  * '''Not stable.''' It is public only for generated code, as the `Writer`.
+  */
+object TextSize {
 
   /** The length of `-2147483648`. */
   final val MostIntBytes = 11
