@@ -8,19 +8,23 @@ import scala.scalanative.unsigned.*
 
 /** Writes one JSON or JSON5 text as UTF-8. [[WriterBase]] has the rules for the space and for failures.
   *
+  * '''Not stable.''' This class is public, because generated code calls it from the package of a user. Its methods can change in
+  * every release.
+  *
   * This class has the way to copy a string on Scala Native.
   */
-final private[json5s] class Writer private[internal] (initial: Array[Byte], initialLimit: Int)
+final class Writer private[internal] (initial: Array[Byte], initialLimit: Int)
     extends WriterBase(initial, initialLimit) {
 
-  def this() = this(new Array[Byte](WriterBase.FirstCapacity), WriterBase.FirstCapacity - WriterBase.SpareBytes)
+  private[json5s] def this() =
+    this(new Array[Byte](WriterBase.FirstCapacity), WriterBase.FirstCapacity - WriterBase.SpareBytes)
 
   /** A part of the text of a string. */
   private val characters = new Array[Char](Writer.ChunkSize)
 
   /** Writes the text of a string without its quotes, and reserves `after` bytes for everything up to the next string.
     *
-    * Half of a surrogate pair becomes an escape. In JSON5, U+2028 and U+2029 do too. It throws a [[WriteFailure]] for
+    * Half of a surrogate pair becomes an escape. In JSON5, U+2028 and U+2029 do too. It throws a `WriteFailure` for
     * `null`, and when the text does not fit into an array.
     */
   def writeText(text: String, after: Int): Unit = {
@@ -96,7 +100,7 @@ private[json5s] object Writer {
   }
 
   /** The 8 characters from `index` on as 8 bytes, or 0 when one of them is not ASCII. */
-  @alwaysinline private def pack(characters: Array[Char], index: Int): Long = {
+  @alwaysinline private[internal] def pack(characters: Array[Char], index: Int): Long = {
     val first  = load(characters, index)
     val second = load(characters, index + 4)
     if (((first | second) & 0xff80ff80ff80ff80L) != 0L) 0L
@@ -109,7 +113,7 @@ private[json5s] object Writer {
     (pairs | (pairs >>> 16)) & 0xffffffffL
   }
 
-  /** 4 characters as one word. [[Mem]] tells why it uses `memcpy`. */
+  /** 4 characters as one word. `Mem` tells why it uses `memcpy`. */
   @alwaysinline private def load(characters: Array[Char], index: Int): Long = {
     val word = stackalloc[Long]()
     val _    = memcpy(word, characters.asInstanceOf[CharArray].atUnsafe(index).asInstanceOf[Ptr[Byte]], 8.toCSize)

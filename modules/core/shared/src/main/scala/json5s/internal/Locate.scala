@@ -7,7 +7,7 @@ import json5s.{DecodeError, JsonPath, PathStep}
   *
   * It reads the document again from the start. Everything before the position of a [[ReadFailure]] is valid, but these
   * methods accept any input and any position, and they always return. They use no recursion, and the time grows linearly
-  * with the input.
+  * with the input. They also return when another thread changes the array. The result can be wrong then.
   *
   * The path names the value at the position. Between two values, it changes at the comma: before the comma it names the
   * value that just ended, and after it the next element, or the object until its next key is complete.
@@ -28,6 +28,12 @@ private[json5s] object Locate {
   /** The same for a string. The position of the failure counts UTF-16 units. */
   def inString(text: String, failure: ReadFailure): DecodeError =
     error(new Characters(text), failure.position, failure.getMessage)
+
+  /** The path of the value at the end of an unfinished text. A writer has such a text when it cannot write a value. */
+  def pathInBytes(source: Array[Byte], until: Int): JsonPath = JsonPath(stepsTo(new Bytes(source, 0, until), until))
+
+  /** The same as [[pathInBytes]] for a string. */
+  def pathInString(text: String): JsonPath = JsonPath(stepsTo(new Characters(text), text.length))
 
   /** Turns a position in the UTF-8 form of a string into a position in the string. A position inside a character gives the
     * start of the character. Half of a surrogate pair counts as 3 bytes.
@@ -147,7 +153,8 @@ private[json5s] object Locate {
   private def textBefore(input: Input, lineStart: Int, end: Int, length: Int): String = {
     var start = lineStart
     var rest  = length
-    while (rest > ExcerptLength) {
+    // another thread can change the array, and then the line has another length now
+    while (rest > ExcerptLength && start < end) {
       val character = input.characterAt(start)
       start += input.sizeOf(character)
       rest -= utf16Size(character)

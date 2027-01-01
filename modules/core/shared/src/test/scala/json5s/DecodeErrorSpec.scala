@@ -11,7 +11,7 @@ object DecodeErrorSpec extends Properties {
     example("a bad escape", testBadEscape),
     property("the error keeps all its values", testValues),
     property("the text has the message, the place and the piece of the document", testRender),
-    property("a control character in the document does not reach the text", testControlCharacters),
+    property("a control character in the message or the document does not reach the text", testControlCharacters),
     example("a tab in the document stays a tab", testTab),
   )
 
@@ -93,9 +93,10 @@ object DecodeErrorSpec extends Properties {
 
   def testControlCharacters: Property =
     for {
-      before <- Gens.text.log("before")
-      after  <- Gens.text.log("after")
-    } yield DecodeError("bad", JsonPath.root, 1, 1, 0, DecodeError.Excerpt(before, after))
+      message <- Gens.text.log("message")
+      before  <- Gens.text.log("before")
+      after   <- Gens.text.log("after")
+    } yield DecodeError(message, JsonPath.root, 1, 1, 0, DecodeError.Excerpt(before, after))
       .render
       .replace("\t", "")
       .filter(Gens.breaksLine) ==== "\n"

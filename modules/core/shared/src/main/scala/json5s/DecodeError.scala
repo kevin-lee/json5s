@@ -4,7 +4,8 @@ package json5s
   *
   * Only the library can construct this type or match on its fields, so a later version can add a field.
   *
-  * @param message what the reader expected, for example `expected a number`
+  * @param message what the reader expected, for example `expected a number`. The function of an `emap` gives its own
+  *   message, and it can have text from the document. Only `render` escapes the control characters in it.
   * @param path the field or the element where the reader stopped. Before a comma it is the one that just ended, and after
   *   a comma it is the next element, or the object until the next key is complete.
   * @param line the line, where the first line is 1. A line feed, a carriage return or both together end a line.
@@ -46,17 +47,11 @@ object DecodeError {
       *         quantity: >>>'three',
       * }}}
       *
-      * Control characters from the document are escaped, except tabs.
+      * Control characters in the message and from the document are escaped, except tabs.
       */
     def render: String =
-      s"${error.message} at ${error.path.render} (line ${error.line.toString}, column ${error.column.toString})\n" +
-        s"  ${visible(error.excerpt.before)}>>>${visible(error.excerpt.after)}"
+      s"${ControlCharacters.escapeAll(error.message)} at ${error.path.render} (line ${error.line.toString}, column ${error.column.toString})\n" +
+        s"  ${ControlCharacters.escapeAll(error.excerpt.before)}>>>${ControlCharacters.escapeAll(error.excerpt.after)}"
   }
-
-  private def visible(text: String): String =
-    text.flatMap {
-      case '\t' => "\t"
-      case c => ControlCharacters.escape(c)
-    }
 
 }

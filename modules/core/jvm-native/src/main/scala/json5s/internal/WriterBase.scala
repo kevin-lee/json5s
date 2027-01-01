@@ -1,5 +1,7 @@
 package json5s.internal
 
+import json5s.JsonPath
+
 import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Arrays
 
@@ -11,10 +13,10 @@ import java.util.Arrays
   * document needs one check for each string. On Scala Native, nothing else protects the memory after the array.
   *
   * The methods store 8 bytes at once, so they can also change bytes after the text that they write. The next text
-  * overwrites them, and the buffer has [[WriterBase.SpareBytes]] bytes after the space that a caller can reserve.
+  * overwrites them, and the buffer has `WriterBase.SpareBytes` bytes after the space that a caller can reserve.
   *
-  * '''Failures.''' A value without a text in the format throws a [[WriteFailure]]. The text is not complete then, and the
-  * writer is ready for the next [[start]].
+  * '''Failures.''' A value without a text in the format throws a `WriteFailure`. The text is not complete then, and the
+  * writer is ready for the next `start`.
   *
   * One writer can be used again and again. It is not safe for more than one thread. The buffer never shrinks.
   *
@@ -22,7 +24,7 @@ import java.util.Arrays
   * @param initialLimit
   *   the end of the space that a caller can reserve in it. The buffer has at least `WriterBase.SpareBytes` bytes after it.
   */
-abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: Int) {
+abstract class WriterBase private[internal] (initial: Array[Byte], initialLimit: Int) {
 
   protected var bytes: Array[Byte] = initial
 
@@ -38,16 +40,26 @@ abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: In
   private[internal] def array: Array[Byte] = bytes
 
   /** Starts a new text and forgets the old one, also after a failure. */
-  def start(newRules: Rules): Unit = {
+  private[json5s] def start(newRules: Rules): Unit = {
     rules = newRules
     place = 0
   }
 
   /** A copy of the text. */
-  def toBytes: Array[Byte] = Arrays.copyOf(bytes, place)
+  private[json5s] def toBytes: Array[Byte] = Arrays.copyOf(bytes, place)
 
   /** The text as a string. */
-  def toText: String = new String(bytes, 0, place, UTF_8)
+  private[json5s] def toText: String = new String(bytes, 0, place, UTF_8)
+
+  /** After a failure, the path of the value that the writer could not write. */
+  private[json5s] def path: JsonPath = Locate.pathInBytes(bytes, place)
+
+  /** Ends the use of the writer.
+    *
+    * @return true when it can wait in the pool for the next call. It keeps the bytes of its last text until another text
+    *   overwrites them. With a large buffer it cannot wait (see `Pool.LargestBuffer`).
+    */
+  private[json5s] def endUse(): Boolean = bytes.length <= Pool.LargestBuffer
 
   // Space
 
@@ -103,7 +115,7 @@ abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: In
   /** Needs [[TextSize.MostLongBytes]] bytes. */
   def writeLong(value: Long): Unit = place = NumberWriter.writeLong(bytes, place, value)
 
-  /** Needs [[TextSize.MostDoubleBytes]] bytes. In JSON, it throws a [[WriteFailure]] for `NaN` and the infinities. */
+  /** Needs [[TextSize.MostDoubleBytes]] bytes. In JSON, it throws a `WriteFailure` for `NaN` and the infinities. */
   def writeDouble(value: Double): Unit = place = NumberWriter.writeDouble(bytes, place, value, rules)
 
   /** Needs [[TextSize.MostBooleanBytes]] bytes. */
@@ -186,7 +198,7 @@ abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: In
 private[json5s] object WriterBase {
 
   /** The number of bytes after the reserved space that a store can change. A part of 8 bytes needs up to 8 of them, and a
-    * number up to [[NumberWriter.SpareBytes]].
+    * number up to `NumberWriter.SpareBytes`.
     */
   final val SpareBytes = 16
 
@@ -201,7 +213,7 @@ private[json5s] object WriterBase {
   /** The size of a new buffer. It is at least twice as large as the current one, if that is possible, so that a growing
     * text does not need a new buffer each time.
     *
-    * It throws a [[WriteFailure]] when no array is large enough.
+    * It throws a `WriteFailure` when no array is large enough.
     */
   def capacityFor(current: Int, needed: Long): Int =
     if (needed > MaxCapacity)

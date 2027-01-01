@@ -6,9 +6,11 @@ import java.util.HashMap
 /** Finds the number of a field from its name. A key and a name are the same only when all their characters are, so a key
   * that was made for it cannot pass as another one.
   *
+  * '''Not stable.''' It is public only for generated code, as [[Reader]].
+  *
   * @param names the names of the fields, without duplicates. The number of a field is its place in this array.
   */
-final private[json5s] class Keys(names: Array[String]) {
+final class Keys(names: Array[String]) {
 
   /** For the keys that do not come directly from the bytes of the input. */
   private val byName = {
@@ -41,13 +43,13 @@ final private[json5s] class Keys(names: Array[String]) {
   }
 
   /** The number of the field with this name, or -1. */
-  def find(name: String): Int = {
+  private[json5s] def find(name: String): Int = {
     val number = byName.get(name)
     if (number == null) -1 else number.intValue
   }
 
   /** The same for a name of ASCII characters in an array. A load of 8 bytes must be possible at each of them. */
-  def find(bytes: Array[Byte], from: Int, until: Int): Int = {
+  private[json5s] def find(bytes: Array[Byte], from: Int, until: Int): Int = {
     var slot   = hash(bytes, from, until)
     var number = slots(slot)
     while (number >= 0 && !isSame(number, bytes, from, until)) {

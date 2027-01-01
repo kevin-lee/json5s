@@ -1,11 +1,14 @@
 package json5s.internal
 
-import json5s.MaxDepth
+import json5s.{DuplicateKeys, MaxDepth, UnknownFields}
 
 import java.nio.charset.StandardCharsets.ISO_8859_1
 import java.util.Arrays
 
 /** Reads values from UTF-8 bytes, with the rules of JSON or JSON5.
+  *
+  * '''Not stable.''' This class is public, because generated code calls it from the package of a user. Its methods can change in
+  * every release. Change an existing codec with `emap` or `imap` if you can.
   *
   * A fast method accepts only what most documents have. It leaves for a slower method at the first byte that it does not
   * expect, and only the slower methods look at the rules. So plain JSON is as fast with the JSON5 rules as with the JSON
@@ -24,11 +27,11 @@ import java.util.Arrays
   *
   * An object works in the same way, with [[openObject]], a key before each value, and [[nextField]].
   *
-  * A method throws a [[ReadFailure]] at the first error. After that, only [[load]] makes the reader usable again.
+  * A method throws a `ReadFailure` at the first error. After that, only `load` makes the reader usable again.
   *
   * A reader uses its buffers again and again, and it is not safe for more than one thread.
   */
-final private[json5s] class Reader {
+final class Reader private[json5s] () {
   import Reader.*
 
   private val input = new InputBuffer
@@ -39,9 +42,16 @@ final private[json5s] class Reader {
   private var shift = InputBuffer.Start
   private var json5 = false
 
+  /** True when the input was a string. Then 3 bytes can stand for half of a surrogate pair. */
+  private var isString = false
+
   /** The number of open objects and arrays, and the highest number that is possible. */
   private var depth    = 0
   private var maxDepth = 1
+
+  /** What the options say about unknown fields and duplicate keys. */
+  private var skipsUnknownFields   = true
+  private var allowsRepeatedFields = false
 
   /** One bit for each open object or array inside a skipped value, at the number that [[depth]] had. 1 is an object. */
   private var kinds = new Array[Long](2)
@@ -50,11 +60,27 @@ final private[json5s] class Reader {
   private var characters = new Array[Char](FirstCapacity)
 
   /** Starts to read the bytes of `source` from `from` until `until`. It copies them. */
-  def load(source: Array[Byte], from: Int, until: Int, rules: Rules, limit: MaxDepth): Unit = {
+  private[json5s] def load(source: Array[Byte], from: Int, until: Int, rules: Rules, limit: MaxDepth): Unit = {
     input.load(source, from, until)
+    start(rules, limit)
+    shift = InputBuffer.Start - from
+    isString = false
+  }
+
+  /** Starts to read a string. Half of a surrogate pair in a text stays as it is.
+    *
+    * All positions count the bytes that the string has in UTF-8, with 3 bytes for half of a pair.
+    */
+  private[json5s] def load(source: String, rules: Rules, limit: MaxDepth): Unit = {
+    input.load(source)
+    start(rules, limit)
+    shift = InputBuffer.Start
+    isString = true
+  }
+
+  private def start(rules: Rules, limit: MaxDepth): Unit = {
     bytes = input.bytes
     place = InputBuffer.Start
-    shift = InputBuffer.Start - from
     json5 = rules match {
       case Rules.Json => false
       case Rules.Json5 => true
@@ -63,13 +89,51 @@ final private[json5s] class Reader {
     maxDepth = limit.value
   }
 
+  /** Ends the use of the reader.
+    *
+    * @return true when it can wait in the pool for the next call. It keeps the bytes of its last document until another
+    *   document overwrites them. With a large buffer it cannot wait (see `Pool.LargestBuffer`). `kinds`
+    *   needs no check, because it has one bit for each byte of the input at most.
+    */
+  private[json5s] def endUse(): Boolean =
+    bytes.length <= Pool.LargestBuffer && characters.length <= Pool.LargestBuffer / 2
+
   /** The place of the next byte in `source`. */
   def position: Int = place - shift
+
+  /** The place of the next byte in the buffer, for [[failAt]]. */
+  def nextPlace: Int = place
 
   private def fail(at: Int, message: String): Nothing = throw new ReadFailure(at - shift, message)
 
   /** The first byte of the next key or value. It is 0 at the end of the input. */
   def nextByte: Byte = bytes(place)
+
+  /** Sets what [[skipUnknownField]] and [[repeatedField]] do. Call it after each `load`. */
+  private[json5s] def setFieldRules(unknownFields: UnknownFields, duplicateKeys: DuplicateKeys): Unit = {
+    skipsUnknownFields = unknownFields == UnknownFields.Skip
+    allowsRepeatedFields = duplicateKeys == DuplicateKeys.KeepLast
+  }
+
+  // For decoders of objects
+
+  /** Skips the value of a field that the type does not have, or fails when the options reject such fields.
+    *
+    * Call it directly after `readKey`, so that the path of the error names the field.
+    */
+  def skipUnknownField(): Unit = if (skipsUnknownFields) skipValue() else fail(place, "expected a known field")
+
+  /** Call this directly after `readKey` when the object already had the key. It returns when the options keep the last
+    * value, and it fails when they reject duplicate keys.
+    */
+  def repeatedField(): Unit = if (!allowsRepeatedFields) fail(place, "expected each field only once")
+
+  /** Stops the decoder with an error.
+    *
+    * @param place a result of [[nextPlace]]. It decides the path: the start of a value gives the path of the value.
+    * @param message what the decoder expected, for example `expected an email address`
+    */
+  def failAt(place: Int, message: String): Nothing = fail(place, message)
 
   // White space
 
@@ -77,10 +141,10 @@ final private[json5s] class Reader {
     *
     * JSON5 has comments. The reader does not check that a comment is valid UTF-8.
     */
-  def skipSpace(): Unit = { val _ = nextToken() }
+  private[json5s] def skipSpace(): Unit = { val _ = nextToken() }
 
   /** Checks that nothing follows the value, except white space. */
-  def readEnd(): Unit = {
+  private[json5s] def readEnd(): Unit = {
     val _ = nextToken()
     // the text can hold a zero byte too, so only the place shows the end
     if (place < input.end) fail(place, "expected the end of the input")
@@ -180,7 +244,7 @@ final private[json5s] class Reader {
 
   /** Reads a key and its colon. In JSON5, a key can have single quotes or no quotes.
     *
-    * A key without quotes is an `IdentifierName` of ECMAScript 5.1, with the letters of [[NameCharacters]].
+    * A key without quotes is an `IdentifierName` of ECMAScript 5.1, with the letters of `NameCharacters`.
     */
   def readKey(): String = {
     val key = if (bytes(place) == '"') readString() else otherKey()
@@ -268,7 +332,7 @@ final private[json5s] class Reader {
         } else if (byte < FirstOfFourBytes) {
           val word = Mem.getInt(b, p)
           val code = threeBytes(word.toLong)
-          if ((word & 0xc0c0f0) != 0x8080e0 || isMalformed(code)) fail(p, NotUtf8)
+          if ((word & 0xc0c0f0) != 0x8080e0 || (isMalformed(code) && !isHalfPair(code))) fail(p, NotUtf8)
           next = p + 3
           code
         } else {
@@ -508,15 +572,15 @@ final private[json5s] class Reader {
       if ((word & 0xc0c0f0c0c0f0L) == 0x8080e08080e0L) {
         val first  = threeBytes(word)
         val second = threeBytes(word >>> 24)
-        if (isMalformed(first)) fail(p, NotUtf8)
-        if (isMalformed(second)) fail(p + 3, NotUtf8)
+        if (isMalformed(first) && !isHalfPair(first)) fail(p, NotUtf8)
+        if (isMalformed(second) && !isHalfPair(second)) fail(p + 3, NotUtf8)
         chars(count) = first.toChar
         chars(count + 1) = second.toChar
         count += 2
         p += 6
       } else if ((word & 0xc0c0f0L) == 0x8080e0L) {
         val character = threeBytes(word)
-        if (isMalformed(character)) fail(p, NotUtf8)
+        if (isMalformed(character) && !isHalfPair(character)) fail(p, NotUtf8)
         chars(count) = character.toChar
         count += 1
         p += 3
@@ -562,6 +626,9 @@ final private[json5s] class Reader {
     }
     ""
   }
+
+  /** Tells if a malformed character of 3 bytes is half of a surrogate pair from a string. */
+  private def isHalfPair(character: Int): Boolean = isString && (character & 0xf800) == 0xd800
 
   /** The array for the characters, with room for the largest step after the first `count` characters. */
   @inline private def withRoomFor(count: Int): Array[Char] =
@@ -964,6 +1031,9 @@ final private[json5s] class Reader {
 }
 
 private[json5s] object Reader {
+
+  /** Turns the position of a failure after `load(source: String, ...)` into a position in the string. */
+  def positionInString(text: String, position: Int): Int = Locate.positionInString(text, position)
 
   final private val FirstCapacity = 256
 
