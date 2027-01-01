@@ -5,11 +5,13 @@ package json5s
   * Only the library can construct this type or match on its fields, so a later version can add a field.
   *
   * @param message what the reader expected, for example `expected a number`
-  * @param path the field or the element where the reader stopped
-  * @param line the line, where the first line is 1
-  * @param column the column in characters, where the first column is 1
+  * @param path the field or the element where the reader stopped. Before a comma it is the one that just ended, and after
+  *   a comma it is the next element, or the object until the next key is complete.
+  * @param line the line, where the first line is 1. A line feed, a carriage return or both together end a line.
+  * @param column the column, where the first column is 1. It counts characters as `String` does, so an emoji counts as 2.
+  *   A malformed byte counts as 1.
   * @param position the position in the input, where the first position is 0. It counts bytes when the input is bytes, and
-  *   characters when the input is a string.
+  *   characters as `String` does when the input is a string. For a part of an array, it is the index in the whole array.
   * @param excerpt a short piece of the document around the position
   */
 final case class DecodeError private[json5s] (
@@ -25,7 +27,8 @@ final case class DecodeError private[json5s] (
 }
 object DecodeError {
 
-  /** A short piece of the line with the error, unchanged.
+  /** A short piece of the line with the error, with at most 36 characters on each side. U+FFFD stands for a malformed
+    * byte. All other characters are unchanged.
     *
     * @param before the text that ends at the error
     * @param after the text that starts at the error

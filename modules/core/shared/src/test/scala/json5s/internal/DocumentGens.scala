@@ -108,7 +108,7 @@ object DocumentGens {
     )
 
   /** A text with random white space around it. */
-  private def spaced(rules: Rules, text: String): Gen[String] = {
+  def spaced(rules: Rules, text: String): Gen[String] = {
     val around = if (rules == Rules.json) space else json5Space
     for {
       before <- around
@@ -126,7 +126,7 @@ object DocumentGens {
       empty <- if (texts.isEmpty) spaced(rules, "") else Gen.constant("")
     } yield texts.mkString(open, ",", comma + empty + close)
 
-  private def value(rules: Rules, depth: Int): Gen[Document] =
+  def value(rules: Rules, depth: Int): Gen[Document] =
     if (depth == 0) scalar(rules)
     else Gen.frequency1(2 -> scalar(rules), 3 -> array(rules, depth), 3 -> obj(rules, depth))
 

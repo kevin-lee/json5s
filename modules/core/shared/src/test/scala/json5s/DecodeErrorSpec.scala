@@ -43,7 +43,7 @@ object DecodeErrorSpec extends Properties {
 
   def testBadEscape: Result =
     DecodeError(
-      message = "bad hex digit",
+      message = "expected a hexadecimal digit",
       path = JsonPath(List(PathStep.field("customer"), PathStep.field("address"), PathStep.field("city"))),
       line = 12,
       column = 18,
@@ -51,7 +51,7 @@ object DecodeErrorSpec extends Properties {
       excerpt = DecodeError.Excerpt("      city: '\\u00", "zzsrej',"),
     ).render ====
       List(
-        "bad hex digit at $.customer.address.city (line 12, column 18)",
+        "expected a hexadecimal digit at $.customer.address.city (line 12, column 18)",
         "        city: '\\u00>>>zzsrej',",
       ).mkString("\n")
 

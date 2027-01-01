@@ -2,7 +2,7 @@ package json5s.internal
 
 import hedgehog.*
 import hedgehog.runner.*
-import json5s.MaxDepth
+import json5s.{JsonPath, MaxDepth}
 import json5s.internal.SimpleReader.Failure
 
 import java.nio.charset.StandardCharsets.UTF_8
@@ -14,6 +14,7 @@ object StringInputSpec extends Properties {
     property("documents of JSON", testDocuments(Rules.json)),
     property("documents of JSON5", testDocuments(Rules.json5)),
     property("a failure counts characters for a string and bytes for an array", testPositions).withTests(1000),
+    property("one error in a string has the right place", testLocate),
     example("half of a surrogate pair stays as it is", testHalfPair),
     example("half of a surrogate pair outside a text is an error", testHalfPairOutside),
     example("a string after malformed bytes, and bytes after a string", testReuse),
@@ -88,6 +89,23 @@ object StringInputSpec extends Properties {
           skipText(text, rules).left.map(inBytes) ==== expected.map(_ => ()),
         )
       )
+    }
+
+  def testLocate: Property =
+    for {
+      rules  <- StringGens.rules.log("rules")
+      broken <- BrokenDocumentGens.broken(rules).log("broken")
+    } yield readText(broken.text, rules) match {
+      case Left(Failure(position, message)) =>
+        val error = Locate.inString(broken.text, new ReadFailure(position, message))
+        Result.all(
+          List(
+            error.message ==== broken.message,
+            error.path ==== JsonPath(broken.steps),
+            error.position ==== broken.before.length,
+          )
+        )
+      case Right(tree) => Result.failure.log(s"no failure: ${tree.toString}")
     }
 
   def testHalfPair: Result =
