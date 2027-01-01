@@ -55,6 +55,12 @@ This one compares the string writer with it. Both candidates check the space onc
 modules/bench/run.sh --operation WriteString --candidate json5s --candidate baseline
 ```
 
+This one compares both with the JVM flag:
+
+```sh
+modules/bench/run.sh --operation WriteString --candidate json5s-flag --candidate baseline-flag
+```
+
 This one compares white space, objects, arrays, keys and skipping with it:
 
 ```sh
@@ -64,7 +70,7 @@ modules/bench/run.sh --operation Skip --operation SkipJson5 --operation ReadByNa
 
 `Skip` skips the whole document as one value. `ReadByName` reads an order with the general methods only: it looks up each key by its name, and the decoder (`OrderByName`) is the same for both candidates. The operations with `Json5` in their name use the rules of JSON5. They also read compact and pretty-printed JSON, so the table shows what these rules cost.
 
-Three candidates are always there. `json5s` is the library. `baseline` is the frozen prototype. `baseline-flag` is the same code with the JVM flag `--add-opens=java.base/java.lang=ALL-UNNAMED`.
+Four candidates are always there. `json5s` is the library, and `baseline` is the frozen prototype. `json5s-flag` and `baseline-flag` are the same code with the JVM flag `--add-opens=java.base/java.lang=ALL-UNNAMED`. In the library, the flag changes only how strings are written.
 
 To look at one benchmark with all options of the Java Microbenchmark Harness (JMH), use sbt. This command measures one JSON5 feature:
 
