@@ -12,13 +12,13 @@ object NumberText {
   private val After       = 40
 
   def int(value: Int): Either[String, String] =
-    write(NumberWriter.MostIntBytes, NumberWriter.writeInt(_, _, value))
+    write(TextSize.MostIntBytes, NumberWriter.writeInt(_, _, value))
 
   def long(value: Long): Either[String, String] =
-    write(NumberWriter.MostLongBytes, NumberWriter.writeLong(_, _, value))
+    write(TextSize.MostLongBytes, NumberWriter.writeLong(_, _, value))
 
   def double(value: Double, rules: Rules): Either[String, String] =
-    write(NumberWriter.MostDoubleBytes, NumberWriter.writeDouble(_, _, value, rules))
+    write(TextSize.MostDoubleBytes, NumberWriter.writeDouble(_, _, value, rules))
 
   /** The text, or a message when the writer changed a byte outside its room or needed more room than `most`. */
   def write(most: Int, writeNumber: (Array[Byte], Int) => Int): Either[String, String] = {

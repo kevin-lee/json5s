@@ -27,6 +27,7 @@ object ReadKeySpec extends Properties {
     example("malformed names and escapes", testMalformed),
     example("white space between a key and its colon", testSpace),
     example("a long name", testLongName),
+    example("names that each JavaScript object has", testPropertyNames),
   )
 
   private def open(input: Array[Byte], rules: Rules): Reader = {
@@ -292,6 +293,17 @@ object ReadKeySpec extends Properties {
       List("a" * 5000, "é" * 5000, "한" * 5000, "\\u0061" * 5000).map { text =>
         val name = text.replace("\\u0061", "a")
         readKey(document(text), Rules.json5).map(_._1) ==== Right(name)
+      }
+    )
+
+  def testPropertyNames: Result =
+    Result.all(
+      List("__proto__", "constructor", "toString", "hasOwnProperty", "length").map { name =>
+        val input = document(s"\"$name\"")
+        lookUp(input, Rules.json, "a", name)
+          .map(_._1)
+          .====(Right(1))
+          .and(lookUp(input, Rules.json, "a", "b").map(_._1) ==== Right(-1))
       }
     )
 

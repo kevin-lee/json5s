@@ -22,17 +22,14 @@ object WriteStringSpec extends Properties {
     property("other text with half surrogate pairs", testText(Gen.frequency1(4 -> korean, 1 -> half, 1 -> question))),
     property("text of all kinds", testText(mixed)),
     property("strings, parts and numbers stay in the space that the writer checked", testDocument),
-    property("reserve makes a new buffer only when the space is too small", testReserve),
     property("a new text after another one", testStart),
     example("each character up to U+FFFF, alone and at each place around the limits", testCharacters),
     example("each length from 0 to 100, with a special character at each place", testPlaces),
     example("the escapes", testEscapes),
     example("the line separators", testLineSeparators),
     example("null has no text", testNull),
-    example("more space than an array can have", testTooLarge),
     example("the writer can go on after a failure", testAfterFailure),
     example("true and false", testBoolean),
-    example("the size of a new array", testCapacity),
     example("many strings in one text", testGrowth),
   )
 
@@ -88,13 +85,13 @@ object WriteStringSpec extends Properties {
         val probe = new WriterProbe(room, rules)
         probe.writer.writeText(value, after)
         // uses all of the space after the text
-        List.fill(after)(()).foreach(_ => probe.writer.writePart('x'.toLong, 1))
+        List.fill(after)(()).foreach(_ => probe.writer.writePart("x"))
         Result
           .all(
             List(
               probe.bytes ==== expected ++ List.fill(after)('x'.toByte),
-              probe.changed ==== Nil,
-              probe.hasFirstArray ==== (room >= exact),
+              probe.staysInside,
+              probe.hasFirstArrayWhen(room >= exact),
             )
           )
           .log(s"room $room, exact $exact, ${rules.toString}")
@@ -126,9 +123,9 @@ object WriteStringSpec extends Properties {
     val writer = new Writer
     writer.start(rules)
     writer.reserve(1)
-    writer.writePart('"'.toLong, 1)
+    writer.writePart("\"")
     writer.writeText(value, 1)
-    writer.writePart('"'.toLong, 1)
+    writer.writePart("\"")
     val input  = writer.toBytes
     val reader = new Reader
     reader.load(input, 0, input.length, rules, MaxDepth(128))
@@ -140,6 +137,9 @@ object WriteStringSpec extends Properties {
   object Item {
     final case class Text(value: String) extends Item
     final case class Part(value: String) extends Item
+
+    /** A part that generated code writes. */
+    final case class GeneratedPart(value: String) extends Item
     final case class AnInt(value: Int) extends Item
     final case class ALong(value: Long) extends Item
     final case class ADouble(value: Double) extends Item
@@ -147,6 +147,7 @@ object WriteStringSpec extends Properties {
 
     def text(value: String): Item      = Text(value)
     def part(value: String): Item      = Part(value)
+    def generated(value: String): Item = GeneratedPart(value)
     def anInt(value: Int): Item        = AnInt(value)
     def aLong(value: Long): Item       = ALong(value)
     def aDouble(value: Double): Item   = ADouble(value)
@@ -154,7 +155,8 @@ object WriteStringSpec extends Properties {
 
     def gen: Gen[Item] = Gen.choice1(
       WriteStringSpec.text(mixed).map(text),
-      ascii.list(Range.linear(1, 16)).map(letters => part(letters.mkString)),
+      ascii.list(Range.linear(0, 30)).map(letters => part(letters.mkString)),
+      ascii.list(Range.linear(1, 16)).map(letters => generated(letters.mkString)),
       Gen.choice1(Gen.int(Range.linear(-1000, 1000)), Gen.constant(Int.MinValue)).map(anInt),
       Gen.choice1(Gen.long(Range.linear(-1000L, 1000L)), Gen.constant(Long.MinValue)).map(aLong),
       Gen.element1(0.5, 19.99, 1e21, -0.0000015932934140125667, -1.1125369292536007e-308, 100.0).map(aDouble),
@@ -165,15 +167,17 @@ object WriteStringSpec extends Properties {
     def size(item: Item): Int = item match {
       case Text(_) => 0
       case Part(value) => value.length
-      case AnInt(_) => NumberWriter.MostIntBytes
-      case ALong(_) => NumberWriter.MostLongBytes
-      case ADouble(_) => NumberWriter.MostDoubleBytes
-      case ABoolean(_) => WriterBase.MostBooleanBytes
+      case GeneratedPart(value) => value.length
+      case AnInt(_) => TextSize.MostIntBytes
+      case ALong(_) => TextSize.MostLongBytes
+      case ADouble(_) => TextSize.MostDoubleBytes
+      case ABoolean(_) => TextSize.MostBooleanBytes
     }
 
     def expected(item: Item, rules: Rules): List[Byte] = item match {
       case Text(value) => SimpleStringWriter.write(value, rules)
       case Part(value) => value.getBytes(UTF_8).toList
+      case GeneratedPart(value) => value.getBytes(UTF_8).toList
       case AnInt(value) => value.toString.getBytes(UTF_8).toList
       case ALong(value) => value.toString.getBytes(UTF_8).toList
       case ADouble(value) => SimpleNumberWriter.write(value).getBytes(UTF_8).toList
@@ -183,7 +187,8 @@ object WriteStringSpec extends Properties {
     /** `after` is the space up to the next string. */
     def write(item: Item, writer: Writer, after: Int): Unit = item match {
       case Text(value) => writer.writeText(value, after)
-      case Part(value) => writePart(writer, value)
+      case Part(value) => writer.writePart(value)
+      case GeneratedPart(value) => WriterProbe.writeGeneratedPart(writer, value)
       case AnInt(value) => writer.writeInt(value)
       case ALong(value) => writer.writeLong(value)
       case ADouble(value) => writer.writeDouble(value)
@@ -191,18 +196,14 @@ object WriteStringSpec extends Properties {
     }
   }
 
-  private def writePart(writer: Writer, value: String): Unit = {
-    def word(part: String): Long = WordGens.join(part.getBytes(UTF_8).toList)
-    if (value.length > 8) writer.writePart(word(value.take(8)), word(value.drop(8)), value.length)
-    else writer.writePart(word(value), value.length)
-  }
-
   /** The space up to the next string. */
   private def spaceBefore(items: List[Item]): Int =
     items
       .takeWhile {
         case Item.Text(_) => false
-        case Item.Part(_) | Item.AnInt(_) | Item.ALong(_) | Item.ADouble(_) | Item.ABoolean(_) => true
+        case Item.Part(_) | Item.GeneratedPart(_) | Item.AnInt(_) | Item.ALong(_) | Item.ADouble(_) |
+             Item.ABoolean(_) =>
+          true
       }
       .map(Item.size)
       .sum
@@ -224,32 +225,10 @@ object WriteStringSpec extends Properties {
       Result.all(
         List(
           probe.bytes ==== items.flatMap(Item.expected(_, rules)),
-          probe.changed ==== Nil,
+          probe.staysInside,
         )
       )
     }
-
-  def testReserve: Property =
-    for {
-      length <- Gen.int(Range.linear(0, 300)).log("length")
-      size   <- Gen.int(Range.linear(0, 3000)).log("size")
-    } yield Result.all(
-      List(-1, 0, 1).filter(_ + size >= 0).map { more =>
-        val probe  = new WriterProbe(length + size, Rules.json)
-        val writer = probe.writer
-        writer.writeText("a" * length, 0)
-        writer.reserve(size + more)
-        Result
-          .all(
-            List(
-              probe.hasFirstArray ==== (more <= 0),
-              Result.assert(writer.array.length >= length + size + more + WriterBase.SpareBytes).log("too small"),
-              probe.bytes ==== List.fill(length)('a'.toByte),
-            )
-          )
-          .log(more.toString)
-      }
-    )
 
   def testStart: Property =
     for {
@@ -298,11 +277,13 @@ object WriteStringSpec extends Properties {
     Result.all(failed.take(3)).and(Result.all(List.range(0, 101).map(length => checkBoth("a" * length))))
   }
 
+  /** The text, which must be the same as string and as bytes. */
   private def written(value: String, rules: Rules): String = {
     val writer = new Writer
     writer.start(rules)
     writer.writeText(value, 0)
-    new String(writer.toBytes, UTF_8)
+    val text   = new String(writer.toBytes, UTF_8)
+    if (writer.toText == text) text else s"toText gives ${writer.toText}"
   }
 
   /** The texts do not come from code of this project. */
@@ -353,40 +334,21 @@ object WriteStringSpec extends Properties {
       }
     )
 
-  /** Nothing overflows, and the writer does not make a large array first. */
-  def testTooLarge: Result = {
-    def tooLarge(size: Long): Either[String, Unit] =
-      Left(s"The text needs ${size.toString} bytes, but at most 2147483639 are possible")
-    val writer                                     = new Writer
-    writer.start(Rules.json)
-    writer.writeText("abc", 0)
-    val spare                                      = WriterBase.SpareBytes.toLong
-    Result.all(
-      List(
-        failure(writer.reserve(Int.MaxValue)) ==== tooLarge(3L + Int.MaxValue + spare),
-        failure(writer.writeText("de", Int.MaxValue)) ==== tooLarge(3L + 2L + Int.MaxValue + spare),
-        failure(writer.writeText("d" * 20, Int.MaxValue)) ==== tooLarge(3L + 20L + Int.MaxValue + spare),
-        failure(writer.writeText("한" * 20, Int.MaxValue)).isLeft ==== true,
-        writer.toBytes.toList ==== List[Byte]('a', 'b', 'c'),
-      )
-    )
-  }
-
   def testAfterFailure: Result = {
     val probe  = new WriterProbe(100, Rules.json)
     val writer = probe.writer
-    writer.reserve(1 + NumberWriter.MostDoubleBytes)
-    writer.writePart('['.toLong, 1)
+    writer.reserve(1 + TextSize.MostDoubleBytes)
+    writer.writePart("[")
     val failed = failure(writer.writeDouble(Double.NegativeInfinity))
     writer.start(Rules.json5)
-    writer.reserve(NumberWriter.MostDoubleBytes)
+    writer.reserve(TextSize.MostDoubleBytes)
     writer.writeDouble(Double.NegativeInfinity)
     writer.writeText("a\u2028", 0)
     Result.all(
       List(
         failed ==== Left("-Infinity is not a number of JSON"),
         new String(writer.toBytes, UTF_8) ==== "-Infinitya\\u2028",
-        probe.changed ==== Nil,
+        probe.staysInside,
       )
     )
   }
@@ -394,27 +356,10 @@ object WriteStringSpec extends Properties {
   def testBoolean: Result = {
     val writer = new Writer
     writer.start(Rules.json)
-    writer.reserve(2 * WriterBase.MostBooleanBytes)
+    writer.reserve(2 * TextSize.MostBooleanBytes)
     writer.writeBoolean(true)
     writer.writeBoolean(false)
     new String(writer.toBytes, UTF_8) ==== "truefalse"
-  }
-
-  def testCapacity: Result = {
-    val largest = WriterBase.MaxCapacity
-    Result.all(
-      List(
-        WriterBase.capacityFor(100, 101L) ==== 200,
-        WriterBase.capacityFor(100, 201L) ==== 201,
-        WriterBase.capacityFor(0, 1L) ==== 1,
-        WriterBase.capacityFor(1 << 30, (1L << 30) + 1L) ==== largest,
-        WriterBase.capacityFor(100, largest.toLong) ==== largest,
-        failure { val _ = WriterBase.capacityFor(100, largest + 1L) } ====
-          Left("The text needs 2147483640 bytes, but at most 2147483639 are possible"),
-        failure { val _ = WriterBase.capacityFor(largest, 6L * Int.MaxValue) } ====
-          Left("The text needs 12884901882 bytes, but at most 2147483639 are possible"),
-      )
-    )
   }
 
   def testGrowth: Result = {

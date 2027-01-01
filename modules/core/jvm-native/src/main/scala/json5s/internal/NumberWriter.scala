@@ -4,10 +4,11 @@ import java.lang.Long.{compareUnsigned, numberOfLeadingZeros, numberOfTrailingZe
 
 /** Writes numbers into a byte array. Each method starts at the place `at` and returns the place after the text.
   *
-  * The methods do not check the size of the array. The text has at most [[MostIntBytes]], [[MostLongBytes]] or
-  * [[MostDoubleBytes]] bytes. The methods store 8 bytes at once, so they can also change up to [[SpareBytes]] bytes after
-  * this room. A caller must make sure that the array has the room and the spare bytes. On Scala Native, nothing else
-  * protects the memory after the array. The bytes after the text have no meaning, and the next text overwrites them.
+  * The methods do not check the size of the array. The text has at most `MostIntBytes`, `MostLongBytes` or
+  * `MostDoubleBytes` bytes of [[TextSize]]. The methods store 8 bytes at once, so they can also change up to
+  * [[SpareBytes]] bytes after this room. A caller must make sure that the array has the room and the spare bytes. On Scala
+  * Native, nothing else protects the memory after the array. The bytes after the text have no meaning, and the next text
+  * overwrites them.
   *
   * Doubles have the format of ECMAScript, https://tc39.es/ecma262/#sec-numeric-types-number-tostring, for example `36970`,
   * `0.001` and `1e+21`. One value differs: -0.0 is `-0` and not `0`, so that each double reads back as the same double.
@@ -16,15 +17,6 @@ import java.lang.Long.{compareUnsigned, numberOfLeadingZeros, numberOfTrailingZe
   * https://research.swtch.com/fp.
   */
 private[json5s] object NumberWriter {
-
-  /** The length of `-2147483648`. */
-  final val MostIntBytes = 11
-
-  /** The length of `-9223372036854775808`. */
-  final val MostLongBytes = 20
-
-  /** The length of `-0.0000015932934140125667`: a sign, `0.`, 5 zeros and 17 digits. */
-  final val MostDoubleBytes = 25
 
   /** The number of bytes after the room of a number that a store can change. */
   final val SpareBytes = 8

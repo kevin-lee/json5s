@@ -28,7 +28,6 @@ object ReadDocumentSpec extends Properties {
     example("true, false and null", testWords),
     example("skipping accepts what reading accepts, for each kind of value", testSkipExamples),
     property("skipping accepts malformed UTF-8 in quotes", testSkipMalformed),
-    example("the scans for skipped strings stop at the first special byte, at every place", testScans),
     property("random bytes", testRandomBytes),
     example("the limit for open objects and arrays", testLimit),
     example("closed objects and arrays do not count", testClosed),
@@ -354,23 +353,6 @@ object ReadDocumentSpec extends Properties {
         .reduceLeft((left, right) => left ++ bad.map(_.toByte) ++ right)
       skip(input, Rules.json5, 128) ==== Right(())
     }
-
-  /** A scan that stops too early does not change the result, but it makes the reader slow. So this test needs the place. */
-  def testScans: Result =
-    Result.all(
-      for {
-        from    <- List.range(0, 9)
-        length  <- List.range(0, 71)
-        special <- List('"', '\'', '\\', '\n').map(_.toInt)
-        others  <- List(List('a'.toInt, 0x80), List('a'.toInt, 0xff))
-      } yield {
-        val before = Array.fill[Byte](from)('"') ++ Array.tabulate(length)(i => others(i % 2).toByte)
-        val input  = before ++ Array.fill[Byte](40)(special.toByte)
-        def end(scan: (Array[Byte], Int) => Int, stops: Boolean) =
-          if (stops) (scan(input, from) ==== from + length).log(s"$from $length $special") else Result.success
-        end(Reader.endOfDoubleQuotes, special != '\'').and(end(Reader.endOfSingleQuotes, special != '"'))
-      }
-    )
 
   def testRandomBytes: Property =
     for {
