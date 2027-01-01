@@ -71,4 +71,11 @@ object NumberGens {
       drop   <- Gen.int(Range.linear(0, 1))
     } yield number.take(place) + other.toString + number.drop(place + drop)
 
+  /** Every number of bits is equally frequent, so short and long numbers are too. */
+  def long(bits: Int): Gen[Long] =
+    for {
+      size  <- Gen.int(Range.constant(0, bits))
+      value <- Gen.long(Range.constant(Long.MinValue, Long.MaxValue))
+    } yield if (size == 0) 0L else value >> (64 - size)
+
 }

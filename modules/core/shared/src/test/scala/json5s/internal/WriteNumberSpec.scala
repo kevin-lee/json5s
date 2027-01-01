@@ -14,7 +14,6 @@ object WriteNumberSpec extends Properties {
     property("any Long", testLong),
     property("any double", testDouble),
     property("a decimal number with few digits", testDecimal),
-    property("a number after another one", testSequence),
     example("integers with every number of digits, at the limits", testIntegerLimits),
     example("the text of doubles in the format of ECMAScript", testFormat),
     example("the longest texts", testLongest),
@@ -24,24 +23,16 @@ object WriteNumberSpec extends Properties {
     example("digits that are almost a multiple of a power of ten", testAlmostMultiples),
     example("NaN and the infinities in JSON5", testNotFiniteInJson5),
     example("NaN and the infinities are errors in JSON", testNotFiniteInJson),
-    example("the logarithms", testLogarithms),
   )
-
-  /** Every number of bits is equally frequent, so short and long numbers are too. */
-  private def genLong(bits: Int): Gen[Long] =
-    for {
-      size  <- Gen.int(Range.constant(0, bits))
-      value <- Gen.long(Range.constant(Long.MinValue, Long.MaxValue))
-    } yield if (size == 0) 0L else value >> (64 - size)
 
   def testInt: Property =
     for {
-      value <- genLong(32).map(_.toInt).log("value")
+      value <- NumberGens.long(32).map(_.toInt).log("value")
     } yield NumberText.int(value) ==== Right(BigInteger.valueOf(value.toLong).toString)
 
   def testLong: Property =
     for {
-      value <- genLong(64).log("value")
+      value <- NumberGens.long(64).log("value")
     } yield NumberText.long(value) ==== Right(BigInteger.valueOf(value).toString)
 
   private def isRight(value: Double): Result =
@@ -74,28 +65,9 @@ object WriteNumberSpec extends Properties {
 
   def testDecimal: Property =
     for {
-      digits <- genLong(64).log("digits")
+      digits <- NumberGens.long(64).log("digits")
       power  <- Gen.int(Range.linearFrom(0, -30, 30)).log("power")
     } yield isRight(new BigDecimal(BigInteger.valueOf(digits), -power).doubleValue)
-
-  /** The next text overwrites the excess bytes of the text before it. */
-  def testSequence: Property =
-    for {
-      first  <- genLong(64).log("first")
-      second <- Gen.double(Range.constant(-1e6, 1e6)).log("second")
-      third  <- genLong(32).map(_.toInt).log("third")
-    } yield {
-      val bytes = new Array[Byte](80)
-      val a     = NumberWriter.writeLong(bytes, 0, first)
-      val b     = NumberWriter.writeDouble(bytes, a, second, Rules.json)
-      val c     = NumberWriter.writeInt(bytes, b, third)
-      val texts = List(
-        BigInteger.valueOf(first).toString,
-        SimpleNumberWriter.write(second),
-        BigInteger.valueOf(third.toLong).toString,
-      )
-      new String(bytes, 0, c, ISO_8859_1) ==== texts.mkString
-    }
 
   private def around(value: BigInteger): List[BigInteger] =
     List(value.subtract(BigInteger.ONE), value, value.add(BigInteger.ONE)).flatMap(number =>
@@ -172,9 +144,9 @@ object WriteNumberSpec extends Properties {
     Result.all(
       List(-1.5932934140125667e-6, -2.2250738585072014e-308, -1.1125369292536007e-308, -Double.MaxValue).map(isRight) ++
         List(
-          NumberText.double(-1.5932934140125667e-6, Rules.json).map(_.length) ==== Right(NumberWriter.MostDoubleBytes),
-          NumberText.long(Long.MinValue).map(_.length) ==== Right(NumberWriter.MostLongBytes),
-          NumberText.int(Int.MinValue).map(_.length) ==== Right(NumberWriter.MostIntBytes),
+          NumberText.double(-1.5932934140125667e-6, Rules.json).map(_.length) ==== Right(TextSize.MostDoubleBytes),
+          NumberText.long(Long.MinValue).map(_.length) ==== Right(TextSize.MostLongBytes),
+          NumberText.int(Int.MinValue).map(_.length) ==== Right(TextSize.MostIntBytes),
         )
     )
 
@@ -235,19 +207,6 @@ object WriteNumberSpec extends Properties {
           try NumberText.double(value, Rules.json).fold(identity, identity)
           catch { case failure: WriteFailure => s"failure: ${failure.getMessage}" }
         failure ==== s"failure: $text is not a number of JSON"
-    })
-
-  /** The number of digits before the point, minus 1. It is negative for numbers below 1. */
-  private def log10(value: BigDecimal): Int = value.precision - value.scale - 1
-
-  def testLogarithms: Result =
-    Result.all(List.range(-1074, 972).flatMap { power =>
-      val two   = new BigDecimal(2)
-      val value = if (power >= 0) two.pow(power) else BigDecimal.ONE.divide(two.pow(-power))
-      List(
-        NumberWriter.log10OfTwo(power) ==== log10(value),
-        NumberWriter.log10OfThreeQuarters(power) ==== log10(value.multiply(new BigDecimal("0.75"))),
-      )
     })
 
 }

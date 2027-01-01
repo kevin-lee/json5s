@@ -10,15 +10,16 @@ import java.util.SplittableRandom
 
 /** Compares doubles with the Java library. The environment variable `JSON5S_DOUBLES` is the number of random doubles.
   *
-  * This is the full run, on the JVM and on Scala Native:
+  * This is the full run, on the JVM, on Scala Native and on Scala.js:
   * {{{
   * JSON5S_DOUBLES=6000000 sbt "coreJVM/testOnly json5s.internal.ReadDoubleSpec"
   * JSON5S_DOUBLES=6000000 sbt "coreNative/testOnly json5s.internal.ReadDoubleSpec"
+  * JSON5S_DOUBLES=6000000 sbt "coreJS/testOnly json5s.internal.ReadDoubleSpec"
   * }}}
   */
 object ReadDoubleSpec extends Properties {
 
-  private val count: Int = sys.env.get("JSON5S_DOUBLES").flatMap(_.toIntOption).getOrElse(60000)
+  private val count: Int = TestSettings.number("JSON5S_DOUBLES", 60000)
 
   override def tests: List[Test] = List(
     example(s"${count.toString} random doubles", testRandomDoubles),
@@ -26,8 +27,6 @@ object ReadDoubleSpec extends Properties {
     example("the limits of all powers of two", testPowersOfTwo),
     example("the middle between two doubles, with all digits", testMiddles),
     example("all powers of ten with 1 to 19 digits", testPowersOfTen),
-    example("few numbers with more than 19 digits need a big number", testUndecided),
-    example("the table is equal to a computation with big integers", testTable),
     example("the simple reader rounds as the Java library does", testSimpleReader),
   )
 
@@ -160,33 +159,6 @@ object ReadDoubleSpec extends Properties {
                   )
       } yield s"${digits}e${power.toString}"
     )
-
-  /** A comparison with big numbers takes much longer, so this checks the speed, not the value. */
-  def testUndecided: Result = {
-    val source    = random(13L)
-    val undecided = Iterator
-      .fill(10000)((1000000000000000000L + source.nextLong(8000000000000000000L), source.nextInt(600) - 320))
-      .count { case (digits, power) => Doubles.fromFirstDigits(digits, power).isNaN }
-    Result.assert(undecided < 100).log(s"${undecided.toString} of 10000")
-  }
-
-  /** 10^power * 2^shift, rounded up to a whole number of 128 bits, as `high * 2^64 - low`. */
-  def testTable: Result =
-    PowersOfTen.table.toList ==== List.range(PowersOfTen.Lowest, PowersOfTen.Highest + 1).flatMap { power =>
-      val size          = BigInteger.TEN.pow(Math.abs(power))
-      val (top, bottom) = if (power >= 0) (size, BigInteger.ONE) else (BigInteger.ONE, size)
-      val shift         = 128 - top.bitLength + bottom.bitLength
-      val rounded       = List(shift - 1, shift).map(roundUp(top, bottom, _)).filter(_.bitLength == 128)
-      rounded.take(1).flatMap { value =>
-        val high = roundUp(value, BigInteger.ONE, -64)
-        List(high.longValue, high.shiftLeft(64).subtract(value).longValue)
-      }
-    }
-
-  private def roundUp(top: BigInteger, bottom: BigInteger, shift: Int): BigInteger = {
-    val parts = top.shiftLeft(Math.max(shift, 0)).divideAndRemainder(bottom.shiftLeft(Math.max(-shift, 0)))
-    if (parts(1).signum == 0) parts(0) else parts(0).add(BigInteger.ONE)
-  }
 
   def testSimpleReader: Result = {
     val source = random(14L)

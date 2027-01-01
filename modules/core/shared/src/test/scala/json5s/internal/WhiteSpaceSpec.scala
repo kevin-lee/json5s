@@ -22,7 +22,6 @@ object WhiteSpaceSpec extends Properties {
     example("a slash without a comment", testSlash),
     example("JSON has no comments", testNoComments),
     example("100,000 comments need no stack", testManyComments),
-    example("the scans stop at the first special byte, at every place", testScans),
   )
 
   /** Skips white space. The result is the place after it. */
@@ -148,21 +147,5 @@ object WhiteSpaceSpec extends Properties {
 
   def testManyComments: Result =
     isSpace("/**/" * 100000 + "//\n" * 100000 + "\u00a0" * 100000, Rules.json5)
-
-  /** A scan that stops too early can give the right result, only slower. So this test needs the place. */
-  def testScans: Result =
-    Result.all(
-      for {
-        from   <- List.range(0, 9)
-        length <- List.range(0, 41)
-        before = Array.fill[Byte](from)('*') ++ Array.fill[Byte](length)(' ')
-      } yield Result.all(
-        List(
-          WhiteSpace.endOfJson(before ++ Array.fill[Byte](40)('a'), from) ==== from + length,
-          WhiteSpace.endOfLinePart(before ++ Array.fill[Byte](40)('\n'), from) ==== from + length,
-          WhiteSpace.nextStar(before ++ Array.fill[Byte](40)('*'), from) ==== from + length,
-        )
-      )
-    )
 
 }

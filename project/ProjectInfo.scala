@@ -91,9 +91,12 @@ object ProjectInfo {
     (config / unmanagedSources).value.diff(sourcesWithoutLintRules(config).value)
   }
 
+  /** The frozen prototypes do not follow the lint rules. */
+  lazy val baselineSettings: SettingsDefinition =
+    foldersWithoutLintRules ++= (Compile / unmanagedSourceDirectories).value.map(_ / "json5s" / "bench" / "baseline")
+
   /** `localFolder` can hold more candidates for the benchmarks. Git ignores it, and it does not have to exist. */
   def benchSettings(localFolder: Def.Initialize[File]): SettingsDefinition = List(
-    foldersWithoutLintRules ++= (Compile / unmanagedSourceDirectories).value.map(_ / "json5s" / "bench" / "baseline"),
     foldersWithoutLintRules += localFolder.value,
     Compile / unmanagedSourceDirectories += localFolder.value / "src",
     scalacOptions += s"-Wconf:src=${Pattern.quote(localFolder.value.getPath)}/.*:s",

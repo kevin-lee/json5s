@@ -8,15 +8,16 @@ import java.util.SplittableRandom
 /** Compares many doubles with [[SimpleNumberWriter]]. The environment variable `JSON5S_DOUBLES` is the number of random
   * doubles.
   *
-  * This is the full run, on the JVM and on Scala Native:
+  * This is the full run, on the JVM, on Scala Native and on Scala.js:
   * {{{
   * JSON5S_DOUBLES=6000000 sbt "coreJVM/testOnly json5s.internal.WriteDoubleSpec"
   * JSON5S_DOUBLES=6000000 sbt "coreNative/testOnly json5s.internal.WriteDoubleSpec"
+  * JSON5S_DOUBLES=6000000 sbt "coreJS/testOnly json5s.internal.WriteDoubleSpec"
   * }}}
   */
 object WriteDoubleSpec extends Properties {
 
-  private val count: Int = sys.env.get("JSON5S_DOUBLES").flatMap(_.toIntOption).getOrElse(60000)
+  private val count: Int = TestSettings.number("JSON5S_DOUBLES", 60000)
 
   override def tests: List[Test] = List(
     example(s"${count.toString} random doubles", testRandomDoubles),

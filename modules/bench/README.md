@@ -1,6 +1,6 @@
 # Benchmarks
 
-This module measures how fast json5s reads and writes strings and numbers, how fast it skips 512 order documents and reads them with a lookup for each key, and how fast the frozen prototype reads and writes them. The library has no fast decoder for whole documents yet. The module runs only on the Java Virtual Machine (JVM), and it is not published.
+This module measures how fast json5s reads and writes strings and numbers, how fast it skips 512 order documents and reads them with a lookup for each key, and how fast the frozen prototype reads and writes them. The library has no fast decoder for whole documents yet. Most of it runs on the Java Virtual Machine (JVM). A small part runs on Node.js (see "Run the benchmark for Node.js"). The module is not published.
 
 ## Run them
 
@@ -80,11 +80,32 @@ sbt "benchJVM/Jmh/run -p kind=json5-comments BaselineReadJson5Bench"
 
 `DocumentForm` has the names of all document forms, `StringForm` has the names of all kinds of strings, and `NumberForm` has the names of all kinds of numbers.
 
+## Run the benchmark for Node.js
+
+```sh
+modules/bench/run-js.sh
+```
+
+The script links the benchmark with full optimization and measures the library and the frozen prototype for Scala.js in five rounds. Each measurement is a new process. The prototype returns strings and has no writer object, so the encoder and the decoder are not the same code for both. Node.js 22 or later must be on the path.
+
+| Operation | What it measures, for one order |
+|---|---|
+| `ReadString`, `ReadBytes` | Read a string, or bytes that become a string first |
+| `WriteString` | Write, and do not look at the text. The engine has not joined the pieces yet. |
+| `WriteStringAndUseIt` | Write, and look at one character. Now the engine joins the pieces. |
+| `WriteBytes` | Write, and make bytes |
+
+The first argument is the number of rounds, and the others select operations:
+
+```sh
+modules/bench/run-js.sh 2 ReadString ReadBytes
+```
+
 ## Do not change these parts
 
 New numbers compare with old numbers only when these parts stay the same:
 
-- `json5s.bench.baseline`, the frozen prototype. The lint rules skip this package. Do not fix or speed up this code.
+- `json5s.bench.baseline`, the frozen prototype for the JVM, and the one for Scala.js in `js/`. The lint rules skip this package. Do not fix or speed up this code.
 - The documents. `DocumentFormSpec` compares their bytes with the documents of the design.
 - The strings of `StringForm`. `ReadStringBenchSpec` compares a hash of them.
 - The numbers of `NumberForm`. `ReadNumberBenchSpec` compares a hash of them.

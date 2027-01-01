@@ -69,9 +69,12 @@ jobs:
         scala: ["2.13", "3"]
         platform: [JVM, JS, Native]
         include:
-          # The benchmarks exist only for the JVM. The jobs compile them and run their tests, but they measure nothing.
+          # The jobs compile the benchmarks and run their tests, but they measure nothing.
           - platform: JVM
-            bench: '"benchJVM/test" "benchJVM/Jmh/compile"'
+            more: '"benchJVM/test" "benchJVM/Jmh/compile"'
+          # The optimized output of Scala.js can behave differently, for example for an index outside a string.
+          - platform: JS
+            more: '"benchJS/test" "set coreJs / Test / scalaJSStage := FullOptStage" "coreJS/test"'
           # Each test suite of Scala Native is a process with its own heap, so the suites run one after the other.
           - platform: Native
             settings: '"set every Test / parallelExecution := false"'
@@ -102,7 +105,7 @@ jobs:
           node-version: 24
 
       - name: Test on Java 17
-        run: sbt "++${{ matrix.scala }}.x" ${{ matrix.settings }} "core${{ matrix.platform }}/test" "conformance${{ matrix.platform }}/test" ${{ matrix.bench }}
+        run: sbt "++${{ matrix.scala }}.x" ${{ matrix.settings }} "core${{ matrix.platform }}/test" "conformance${{ matrix.platform }}/test" ${{ matrix.more }}
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ !cancelled() && matrix.platform == 'JVM' }}
@@ -113,4 +116,4 @@ jobs:
       # `clean` makes Java 25 compile the sources too.
       - name: Test on Java 25
         if: ${{ !cancelled() && matrix.platform == 'JVM' }}
-        run: sbt "++${{ matrix.scala }}.x" clean "core${{ matrix.platform }}/test" "conformance${{ matrix.platform }}/test" ${{ matrix.bench }}
+        run: sbt "++${{ matrix.scala }}.x" clean "core${{ matrix.platform }}/test" "conformance${{ matrix.platform }}/test" ${{ matrix.more }}

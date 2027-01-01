@@ -1,5 +1,6 @@
 package json5s.internal
 
+import java.nio.charset.StandardCharsets.UTF_8
 import java.util.Arrays
 
 /** The part of [[Writer]] that is the same on the JVM and Scala Native: a buffer that grows, constant parts, numbers, and
@@ -45,6 +46,9 @@ abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: In
   /** A copy of the text. */
   def toBytes: Array[Byte] = Arrays.copyOf(bytes, place)
 
+  /** The text as a string. */
+  def toText: String = new String(bytes, 0, place, UTF_8)
+
   // Space
 
   /** Makes sure that there is space for `size` more bytes. */
@@ -59,6 +63,23 @@ abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: In
   }
 
   // Constant parts, numbers and Booleans. The caller has reserved the space.
+
+  /** Writes a part of any length. It can have only ASCII characters.
+    *
+    * Codecs that all platforms share use this method, because a word of 8 bytes is slow in a JavaScript engine. Generated
+    * code for the JVM and Scala Native uses the methods with words.
+    */
+  def writePart(text: String): Unit = {
+    val target = bytes
+    val at     = place
+    val length = text.length
+    var index  = 0
+    while (index < length) {
+      target(at + index) = text.charAt(index).toByte
+      index += 1
+    }
+    place = at + length
+  }
 
   /** Writes a part of up to 8 bytes. The first byte is the lowest one of the word. */
   def writePart(word: Long, length: Int): Unit = {
@@ -76,16 +97,16 @@ abstract private[json5s] class WriterBase(initial: Array[Byte], initialLimit: In
     place = at + length
   }
 
-  /** Needs [[NumberWriter.MostIntBytes]] bytes. */
+  /** Needs [[TextSize.MostIntBytes]] bytes. */
   def writeInt(value: Int): Unit = place = NumberWriter.writeInt(bytes, place, value)
 
-  /** Needs [[NumberWriter.MostLongBytes]] bytes. */
+  /** Needs [[TextSize.MostLongBytes]] bytes. */
   def writeLong(value: Long): Unit = place = NumberWriter.writeLong(bytes, place, value)
 
-  /** Needs [[NumberWriter.MostDoubleBytes]] bytes. In JSON, it throws a [[WriteFailure]] for `NaN` and the infinities. */
+  /** Needs [[TextSize.MostDoubleBytes]] bytes. In JSON, it throws a [[WriteFailure]] for `NaN` and the infinities. */
   def writeDouble(value: Double): Unit = place = NumberWriter.writeDouble(bytes, place, value, rules)
 
-  /** Needs [[WriterBase.MostBooleanBytes]] bytes. */
+  /** Needs [[TextSize.MostBooleanBytes]] bytes. */
   def writeBoolean(value: Boolean): Unit =
     if (value) writePart(0x65757274L, 4) // true
     else writePart(0x65736c6166L, 5) // false
@@ -168,9 +189,6 @@ private[json5s] object WriterBase {
     * number up to [[NumberWriter.SpareBytes]].
     */
   final val SpareBytes = 16
-
-  /** The length of `false`. */
-  final val MostBooleanBytes = 5
 
   /** Some JVMs cannot make a larger array. */
   final val MaxCapacity = Int.MaxValue - 8
