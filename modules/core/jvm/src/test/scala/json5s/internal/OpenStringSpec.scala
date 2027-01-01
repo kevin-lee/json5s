@@ -17,6 +17,9 @@ object OpenStringSpec extends Properties {
   private val Flag       = "--add-opens=java.base/java.lang=ALL-UNNAMED"
   private val NotCompact = "-XX:-CompactStrings"
 
+  /** The generators of long lists need a deep stack, and the default on Linux, 1 MB, is not always enough. */
+  private val LargeStack = "-Xss16m"
+
   override def tests: List[Test] = List(
     example("without the flag, the array is closed", testRun(closed, isOpen = false)),
     example("with the flag, the array is open, and all string tests pass", testRun(open, isOpen = true)),
@@ -35,7 +38,7 @@ object OpenStringSpec extends Properties {
   }
 
   private def start(options: List[String], arguments: List[String]): Process = {
-    val command = List(Path.of(System.getProperty("java.home"), "bin", "java").toString) ++ options ++
+    val command = List(Path.of(System.getProperty("java.home"), "bin", "java").toString, LargeStack) ++ options ++
       List("-cp", System.getProperty("java.class.path"), "json5s.internal.OpenStringRun") ++ arguments
     val builder = new ProcessBuilder(command*).redirectErrorStream(true)
     // the JVM prints a line when this variable is set
