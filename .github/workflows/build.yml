@@ -74,7 +74,7 @@ jobs:
             more: '"benchJVM/test" "benchJVM/Jmh/compile"'
           # The optimized output of Scala.js can behave differently, for example for an index outside a string.
           - platform: JS
-            more: '"benchJS/test" "set coreJs / Test / scalaJSStage := FullOptStage" "coreJS/test"'
+            more: '"benchJS/test" "set coreJs / Test / scalaJSStage := FullOptStage" "coreJS/test" "set conformanceJs / Test / scalaJSStage := FullOptStage" "conformanceJS/test"'
           # Each test suite of Scala Native is a process with its own heap, so the suites run one after the other.
           - platform: Native
             settings: '"set every Test / parallelExecution := false"'
