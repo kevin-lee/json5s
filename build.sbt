@@ -55,6 +55,7 @@ lazy val coreJs     = core.js.settings(jsSettingsForFuture)
 lazy val coreNative = core.native.settings(nativeSettings)
 
 lazy val conformance = module("conformance", crossProject(JVMPlatform, JSPlatform, NativePlatform))
+  .dependsOn(core % "test->test")
   .settings(noPublish)
   .settings(
     Compile / sourceGenerators += Def.task {
